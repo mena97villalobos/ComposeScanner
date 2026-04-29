@@ -82,10 +82,8 @@ internal actual fun PlatformBarcodeScanner(
                 imageAnalysis.setAnalyzer(ContextCompat.getMainExecutor(ctx)) { imageProxy ->
                     val mediaImage = imageProxy.image
                     if (mediaImage != null) {
-                        val inputImage = InputImage.fromMediaImage(
-                            mediaImage,
-                            imageProxy.imageInfo.rotationDegrees
-                        )
+                        val rotationDegrees = imageProxy.imageInfo.rotationDegrees
+                        val inputImage = InputImage.fromMediaImage(mediaImage, rotationDegrees)
                         scanner.process(inputImage)
                             .addOnSuccessListener { barcodes ->
                                 val now = System.currentTimeMillis()
@@ -94,10 +92,22 @@ internal actual fun PlatformBarcodeScanner(
                                     val last = lastDetectedTimes[value]
                                     if (last == null || now - last > 1_000L) {
                                         lastDetectedTimes[value] = now
+                                        val bounds = barcode.boundingBox?.let { box ->
+                                            // ML Kit returns coordinates in the rotated display space.
+                                            val (displayW, displayH) = if (rotationDegrees == 90 || rotationDegrees == 270)
+                                                imageProxy.height.toFloat() to imageProxy.width.toFloat()
+                                            else
+                                                imageProxy.width.toFloat() to imageProxy.height.toFloat()
+                                            BarcodeRect(
+                                                centerX = box.centerX() / displayW,
+                                                centerY = box.centerY() / displayH
+                                            )
+                                        }
                                         onBarcodeDetectedState.value(
                                             BarcodeResult(
                                                 rawValue = value,
-                                                format = barcode.format.toBarcodeFormat()
+                                                format = barcode.format.toBarcodeFormat(),
+                                                bounds = bounds
                                             )
                                         )
                                     }

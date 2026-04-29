@@ -42,6 +42,9 @@ scanner/src/
 - The demo app must always build and run after any library change.
 - Android minSdk is **24**.
 - The iOS XCFramework is named **`scannerKit`**.
+- **Feature parity:** every feature exposed in the public API must work on both Android and iOS. If a capability is platform-limited (e.g. Codabar on iOS), add a fallback (e.g. Vision framework) rather than leaving one platform without support.
+- **KMP/Compose Multiplatform first:** implement all UI logic and state management in `commonMain` using Kotlin Multiplatform and Compose Multiplatform. Only move code to `androidMain`/`iosMain` when direct platform APIs (camera, sensors, system UI) are unavoidable.
+- **No Material3 in the scanner module:** the `scanner` library must not depend on `compose.material3`. Use `compose.foundation` and `compose.ui` primitives only, so consumers can apply their own theme. Material3 is available in `composeApp` (the demo) but not in the library itself.
 
 ### Build Commands
 

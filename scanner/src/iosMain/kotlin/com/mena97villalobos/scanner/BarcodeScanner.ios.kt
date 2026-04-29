@@ -12,6 +12,7 @@ import kotlinx.cinterop.CValue
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.ObjCObjectBase
 import kotlinx.cinterop.readValue
+import kotlinx.cinterop.useContents
 import platform.AVFoundation.AVCaptureConnection
 import platform.AVFoundation.AVCaptureDevice
 import platform.AVFoundation.AVCaptureDeviceInput
@@ -43,6 +44,7 @@ import platform.Vision.VNBarcodeObservation
 import platform.Vision.VNBarcodeSymbologyCodabar
 import platform.Vision.VNDetectBarcodesRequest
 import platform.Vision.VNSequenceRequestHandler
+import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
 import platform.darwin.dispatch_queue_create
 
@@ -105,6 +107,9 @@ internal actual fun PlatformBarcodeScanner(
             val previewLayer = AVCaptureVideoPreviewLayer(session = session).apply {
                 videoGravity = AVLayerVideoGravityResizeAspectFill
             }
+            // Give the metadata delegate a reference so it can transform object coordinates
+            // into layer (view) space and normalize them for the common overlay system.
+            delegate.previewLayer = previewLayer
             container.layer.addSublayer(previewLayer)
             session.startRunning()
             container
@@ -118,12 +123,15 @@ internal actual fun PlatformBarcodeScanner(
 }
 
 // Handles all AVFoundation-native 1D formats (everything except Codabar).
+// Transforms each detected object into layer (view) coordinates via AVCaptureVideoPreviewLayer
+// and normalises to [0,1] so the common overlay code can position tooltips correctly.
 @OptIn(ExperimentalForeignApi::class, kotlinx.cinterop.BetaInteropApi::class)
 private class BarcodeMetadataDelegate @ObjCObjectBase.OverrideInit constructor(
     frame: CValue<CGRect>
 ) : UIView(frame = frame), AVCaptureMetadataOutputObjectsDelegateProtocol {
 
     var onDetected: (BarcodeResult) -> Unit = {}
+    var previewLayer: AVCaptureVideoPreviewLayer? = null
     private val lastDetectedMarks = HashMap<String, TimeMark>()
 
     override fun captureOutput(
@@ -131,6 +139,7 @@ private class BarcodeMetadataDelegate @ObjCObjectBase.OverrideInit constructor(
         didOutputMetadataObjects: List<*>,
         fromConnection: AVCaptureConnection
     ) {
+        val layer = previewLayer
         didOutputMetadataObjects
             .filterIsInstance<AVMetadataMachineReadableCodeObject>()
             .forEach { obj ->
@@ -139,14 +148,35 @@ private class BarcodeMetadataDelegate @ObjCObjectBase.OverrideInit constructor(
                 val last = lastDetectedMarks[value]
                 if (last == null || last.elapsedNow() > 1.seconds) {
                     lastDetectedMarks[value] = TimeSource.Monotonic.markNow()
-                    onDetected(BarcodeResult(rawValue = value, format = format))
+
+                    // Transform from camera buffer space → layer (UIView) space, then normalise.
+                    val bounds = if (layer != null) {
+                        val transformed = layer.transformedMetadataObjectForMetadataObject(obj)
+                            as? AVMetadataMachineReadableCodeObject
+                        val rect = transformed?.bounds
+                        val (layerW, layerH) = layer.bounds.useContents {
+                            size.width to size.height
+                        }
+                        if (rect != null && layerW > 0.0 && layerH > 0.0) {
+                            rect.useContents {
+                                BarcodeRect(
+                                    centerX = ((origin.x + size.width / 2) / layerW).toFloat(),
+                                    centerY = ((origin.y + size.height / 2) / layerH).toFloat()
+                                )
+                            }
+                        } else null
+                    } else null
+
+                    onDetected(BarcodeResult(rawValue = value, format = format, bounds = bounds))
                 }
             }
     }
 }
 
-// Handles Codabar via the Vision framework, which AVFoundation does not support natively.
+// Handles Codabar via the Vision framework (AVFoundation does not support it natively).
 // Frame processing is throttled to ~3 fps to limit Vision CPU overhead.
+// Results are dispatched to the main queue before calling onDetected so Compose state
+// updates always happen on the correct thread.
 @OptIn(ExperimentalForeignApi::class, kotlinx.cinterop.BetaInteropApi::class)
 private class BarcodeCodabarDelegate @ObjCObjectBase.OverrideInit constructor(
     frame: CValue<CGRect>
@@ -169,16 +199,29 @@ private class BarcodeCodabarDelegate @ObjCObjectBase.OverrideInit constructor(
         val sampleBuffer = didOutputSampleBuffer ?: return
 
         val request = VNDetectBarcodesRequest { vnRequest, _ ->
-            vnRequest?.results
+            val detections = vnRequest?.results
                 ?.filterIsInstance<VNBarcodeObservation>()
-                ?.forEach { observation ->
-                    val value = observation.payloadStringValue ?: return@forEach
+                ?.mapNotNull { observation ->
+                    val value = observation.payloadStringValue ?: return@mapNotNull null
                     val last = lastDetectedMarks[value]
-                    if (last == null || last.elapsedNow() > 1.seconds) {
-                        lastDetectedMarks[value] = TimeSource.Monotonic.markNow()
-                        onDetected(BarcodeResult(rawValue = value, format = BarcodeFormat.CODABAR))
+                    if (last != null && last.elapsedNow() <= 1.seconds) return@mapNotNull null
+                    lastDetectedMarks[value] = TimeSource.Monotonic.markNow()
+
+                    // Vision uses bottom-left origin; flip Y to match UIKit top-left origin.
+                    val bounds = observation.boundingBox.useContents {
+                        BarcodeRect(
+                            centerX = (origin.x + size.width / 2).toFloat(),
+                            centerY = (1.0 - origin.y - size.height / 2).toFloat()
+                        )
                     }
-                }
+                    BarcodeResult(rawValue = value, format = BarcodeFormat.CODABAR, bounds = bounds)
+                } ?: return@VNDetectBarcodesRequest
+
+            if (detections.isEmpty()) return@VNDetectBarcodesRequest
+            val callback = onDetected
+            dispatch_async(dispatch_get_main_queue()) {
+                detections.forEach { callback(it) }
+            }
         }
         request.symbologies = listOf(VNBarcodeSymbologyCodabar)
         visionHandler.performRequests(listOf(request), onCMSampleBuffer = sampleBuffer, error = null)
