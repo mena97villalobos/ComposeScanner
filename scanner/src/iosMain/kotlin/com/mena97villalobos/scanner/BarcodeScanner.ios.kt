@@ -27,14 +27,17 @@ import platform.AVFoundation.AVCaptureVideoPreviewLayer
 import platform.AVFoundation.AVLayerVideoGravityResizeAspectFill
 import platform.AVFoundation.AVMediaTypeVideo
 import platform.AVFoundation.AVMetadataMachineReadableCodeObject
+import platform.AVFoundation.AVMetadataObjectTypeAztecCode
 import platform.AVFoundation.AVMetadataObjectTypeCode128Code
 import platform.AVFoundation.AVMetadataObjectTypeCode39Code
 import platform.AVFoundation.AVMetadataObjectTypeCode93Code
+import platform.AVFoundation.AVMetadataObjectTypeDataMatrixCode
 import platform.AVFoundation.AVMetadataObjectTypeEAN13Code
 import platform.AVFoundation.AVMetadataObjectTypeEAN8Code
 import platform.AVFoundation.AVMetadataObjectTypeITF14Code
 import platform.AVFoundation.AVMetadataObjectTypeInterleaved2of5Code
 import platform.AVFoundation.AVMetadataObjectTypePDF417Code
+import platform.AVFoundation.AVMetadataObjectTypeQRCode
 import platform.AVFoundation.AVMetadataObjectTypeUPCECode
 import platform.CoreGraphics.CGRect
 import platform.CoreGraphics.CGRectZero
@@ -240,6 +243,9 @@ private fun List<BarcodeFormat>.toAVFoundationTypes(): List<String> = mapNotNull
         BarcodeFormat.CODE_93 -> AVMetadataObjectTypeCode93Code
         BarcodeFormat.ITF -> AVMetadataObjectTypeInterleaved2of5Code
         BarcodeFormat.PDF_417 -> AVMetadataObjectTypePDF417Code
+        BarcodeFormat.QR_CODE -> AVMetadataObjectTypeQRCode
+        BarcodeFormat.DATA_MATRIX -> AVMetadataObjectTypeDataMatrixCode
+        BarcodeFormat.AZTEC -> AVMetadataObjectTypeAztecCode
         BarcodeFormat.CODABAR -> null  // handled by Vision in BarcodeCodabarDelegate
         BarcodeFormat.UNKNOWN -> null
     }
@@ -254,5 +260,8 @@ private fun String.toBarcodeFormat(): BarcodeFormat = when (this) {
     AVMetadataObjectTypeCode93Code -> BarcodeFormat.CODE_93
     AVMetadataObjectTypeInterleaved2of5Code, AVMetadataObjectTypeITF14Code -> BarcodeFormat.ITF
     AVMetadataObjectTypePDF417Code -> BarcodeFormat.PDF_417
+    AVMetadataObjectTypeQRCode -> BarcodeFormat.QR_CODE
+    AVMetadataObjectTypeDataMatrixCode -> BarcodeFormat.DATA_MATRIX
+    AVMetadataObjectTypeAztecCode -> BarcodeFormat.AZTEC
     else -> BarcodeFormat.UNKNOWN
 }

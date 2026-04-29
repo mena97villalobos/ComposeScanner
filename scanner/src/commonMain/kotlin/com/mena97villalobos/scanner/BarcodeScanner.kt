@@ -54,7 +54,7 @@ private val TooltipEstimatedHeight = 56.dp
 @Composable
 fun BarcodeScanner(
     modifier: Modifier = Modifier,
-    formats: List<BarcodeFormat> = BarcodeFormat.all1D,
+    formats: List<BarcodeFormat> = BarcodeFormat.allFormats,
     onBarcodeSelected: (BarcodeResult) -> Unit
 ) {
     val onBarcodeSelectedState = rememberUpdatedState(onBarcodeSelected)

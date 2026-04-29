@@ -155,6 +155,9 @@ private fun BarcodeFormat.toMlKitFormatOrNull(): Int? = when (this) {
     BarcodeFormat.CODABAR -> Barcode.FORMAT_CODABAR
     BarcodeFormat.ITF -> Barcode.FORMAT_ITF
     BarcodeFormat.PDF_417 -> Barcode.FORMAT_PDF417
+    BarcodeFormat.QR_CODE -> Barcode.FORMAT_QR_CODE
+    BarcodeFormat.DATA_MATRIX -> Barcode.FORMAT_DATA_MATRIX
+    BarcodeFormat.AZTEC -> Barcode.FORMAT_AZTEC
     BarcodeFormat.UNKNOWN -> null
 }
 
@@ -169,5 +172,8 @@ private fun Int.toBarcodeFormat(): BarcodeFormat = when (this) {
     Barcode.FORMAT_CODABAR -> BarcodeFormat.CODABAR
     Barcode.FORMAT_ITF -> BarcodeFormat.ITF
     Barcode.FORMAT_PDF417 -> BarcodeFormat.PDF_417
+    Barcode.FORMAT_QR_CODE -> BarcodeFormat.QR_CODE
+    Barcode.FORMAT_DATA_MATRIX -> BarcodeFormat.DATA_MATRIX
+    Barcode.FORMAT_AZTEC -> BarcodeFormat.AZTEC
     else -> BarcodeFormat.UNKNOWN
 }
