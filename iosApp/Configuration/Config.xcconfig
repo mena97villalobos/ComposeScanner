@@ -1,0 +1,7 @@
+TEAM_ID=
+
+PRODUCT_NAME=ComposeScanner
+PRODUCT_BUNDLE_IDENTIFIER=com.mena97villalobos.composescanner.ComposeScanner$(TEAM_ID)
+
+CURRENT_PROJECT_VERSION=1
+MARKETING_VERSION=1.0

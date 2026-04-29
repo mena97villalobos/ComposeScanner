@@ -1,0 +1,92 @@
+# ComposeScanner — Agent Instructions
+
+## Project Goal
+
+Build a **Kotlin Multiplatform scanner library** (barcode scanner, QR code scanner, and future scanning capabilities) inside the `scanner` module, targeting Android and iOS. The `composeApp` module is a demo app that exercises the library.
+
+## Module Map
+
+| Module | Purpose |
+|--------|---------|
+| `scanner/` | The KMP library — primary deliverable. All scanner logic lives here. |
+| `composeApp/` | Demo Android + iOS app. Shows library usage; not the library itself. |
+| `iosApp/` | Xcode wrapper for the iOS demo app. |
+
+### Source Set Layout (scanner module)
+
+```
+scanner/src/
+  commonMain/        — public API, expect declarations, platform-agnostic logic
+  androidMain/       — Android actual implementations
+  iosMain/           — iOS actual implementations
+  commonTest/        — shared unit tests
+  androidHostTest/   — JVM-hosted Android unit tests
+  androidDeviceTest/ — on-device Android instrumented tests
+```
+
+## How to Modify Code
+
+### Adding a Scanner Feature
+
+1. Declare the API in `scanner/src/commonMain/` using `expect` or a common interface.
+2. Implement for Android in `scanner/src/androidMain/` (CameraX, ML Kit, ZXing, etc.).
+3. Implement for iOS in `scanner/src/iosMain/` (AVFoundation, Vision framework).
+4. Expose it in the demo app (`composeApp/src/commonMain/kotlin/.../App.kt`).
+5. Cover it with tests in `commonTest/` or `androidDeviceTest/`.
+
+### Rules
+
+- All public scanner types/functions: package `com.mena97villalobos.scanner`.
+- Use `expect`/`actual` for platform differences; keep the common interface minimal.
+- Platform-specific dependencies belong only in the matching source set — never in `commonMain`.
+- The demo app must always build and run after any library change.
+- Android minSdk is **24**.
+- The iOS XCFramework is named **`scannerKit`**.
+
+### Build Commands
+
+```shell
+./gradlew :scanner:build             # build + test the library
+./gradlew :composeApp:assembleDebug  # build the demo app
+```
+
+---
+
+<!-- code-review-graph MCP tools -->
+## MCP Tools: code-review-graph
+
+**IMPORTANT: This project has a knowledge graph. ALWAYS use the
+code-review-graph MCP tools BEFORE using Grep/Glob/Read to explore
+the codebase.** The graph is faster, cheaper (fewer tokens), and gives
+you structural context (callers, dependents, test coverage) that file
+scanning cannot.
+
+### When to use graph tools FIRST
+
+- **Exploring code**: `semantic_search_nodes` or `query_graph` instead of Grep
+- **Understanding impact**: `get_impact_radius` instead of manually tracing imports
+- **Code review**: `detect_changes` + `get_review_context` instead of reading entire files
+- **Finding relationships**: `query_graph` with callers_of/callees_of/imports_of/tests_for
+- **Architecture questions**: `get_architecture_overview` + `list_communities`
+
+Fall back to Grep/Glob/Read **only** when the graph doesn't cover what you need.
+
+### Key Tools
+
+| Tool | Use when |
+|------|----------|
+| `detect_changes` | Reviewing code changes — gives risk-scored analysis |
+| `get_review_context` | Need source snippets for review — token-efficient |
+| `get_impact_radius` | Understanding blast radius of a change |
+| `get_affected_flows` | Finding which execution paths are impacted |
+| `query_graph` | Tracing callers, callees, imports, tests, dependencies |
+| `semantic_search_nodes` | Finding functions/classes by name or keyword |
+| `get_architecture_overview` | Understanding high-level codebase structure |
+| `refactor_tool` | Planning renames, finding dead code |
+
+### Workflow
+
+1. The graph auto-updates on file changes (via hooks).
+2. Use `detect_changes` for code review.
+3. Use `get_affected_flows` to understand impact.
+4. Use `query_graph` pattern="tests_for" to check coverage.
