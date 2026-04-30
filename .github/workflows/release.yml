@@ -1,0 +1,129 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+-*"
+
+permissions:
+  contents: write   # create GitHub Release + upload assets
+  packages: write   # publish to GitHub Packages
+
+concurrency:
+  group: release-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+
+  # ── 1. Validate tag format and ancestry ───────────────────────────────────
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify tag format and ancestry on main
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$ ]]; then
+            echo "Release tags must look like v1.2.3 or v1.2.3-rc1 (leading v, semver core)."
+            exit 1
+          fi
+          git fetch origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "Tagged commit must be reachable from origin/main."
+            exit 1
+          fi
+
+  # ── 2. Build, test, publish Android artifact, create GitHub Release ───────
+  build-and-release:
+    needs: validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set library version from tag
+        run: echo "COMPOSESCANNER_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Lint
+        run: ./gradlew :scanner:lint
+
+      - name: Unit tests
+        run: ./gradlew :scanner:testAndroidHostTest
+
+      - name: Compile iOS Kotlin
+        run: >
+          ./gradlew
+          :scanner:compileKotlinIosArm64
+          :scanner:compileKotlinIosSimulatorArm64
+          :scanner:compileKotlinIosX64
+
+      - name: Build demo app
+        run: ./gradlew :composeApp:assembleDebug
+
+      - name: Publish Android artifact to GitHub Packages
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_ACTOR: ${{ github.actor }}
+        run: ./gradlew :scanner:publishAndroidPublicationToGitHubPackagesRepository
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
+
+  # ── 3. Assemble XCFramework and publish iOS artifacts ─────────────────────
+  # macOS runner required: Kotlin/Native XCFramework linkage needs Apple toolchain.
+  publish-ios:
+    needs: build-and-release
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set library version from tag
+        run: echo "COMPOSESCANNER_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Assemble release XCFramework
+        run: ./gradlew :scanner:assembleScannerKitXCFramework
+
+      - name: Zip XCFramework
+        run: |
+          cd scanner/build/XCFrameworks/release
+          zip -r "$GITHUB_WORKSPACE/scannerKit.xcframework.zip" scannerKit.xcframework
+
+      - name: Upload XCFramework to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: scannerKit.xcframework.zip
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish iOS and KMP metadata to GitHub Packages
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_ACTOR: ${{ github.actor }}
+        run: >
+          ./gradlew
+          :scanner:publishIosArm64PublicationToGitHubPackagesRepository
+          :scanner:publishIosSimulatorArm64PublicationToGitHubPackagesRepository
+          :scanner:publishIosX64PublicationToGitHubPackagesRepository
+          :scanner:publishKotlinMultiplatformPublicationToGitHubPackagesRepository

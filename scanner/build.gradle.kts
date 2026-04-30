@@ -4,7 +4,11 @@ plugins {
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
     alias(libs.plugins.androidLint)
+    id("maven-publish")
 }
+
+group = "com.mena97villalobos"
+version = System.getenv("COMPOSESCANNER_VERSION") ?: "dev"
 
 kotlin {
 
@@ -34,22 +38,26 @@ kotlin {
     // project can be found here:
     // https://developer.android.com/kotlin/multiplatform/migrate
     val xcfName = "scannerKit"
+    val xcf = org.jetbrains.kotlin.gradle.plugin.mpp.apple.XCFrameworkConfig(project, xcfName)
 
     iosX64 {
         binaries.framework {
             baseName = xcfName
+            xcf.add(this)
         }
     }
 
     iosArm64 {
         binaries.framework {
             baseName = xcfName
+            xcf.add(this)
         }
     }
 
     iosSimulatorArm64 {
         binaries.framework {
             baseName = xcfName
+            xcf.add(this)
         }
     }
 
@@ -105,4 +113,17 @@ kotlin {
         }
     }
 
+}
+
+publishing {
+    repositories {
+        maven {
+            name = "GitHubPackages"
+            url = uri("https://maven.pkg.github.com/mena97villalobos/ComposeScanner")
+            credentials {
+                username = System.getenv("GITHUB_ACTOR")
+                password = System.getenv("GITHUB_TOKEN")
+            }
+        }
+    }
 }
