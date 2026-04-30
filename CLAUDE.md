@@ -43,6 +43,23 @@ scanner/src/
 - Android minSdk is **24**; do not use APIs below that level in `androidMain`.
 - The iOS XCFramework is named **`scannerKit`**; do not rename it.
 
+### Documentation Requirements (scanner module)
+
+Every addition or change to the `scanner` module **must** include documentation:
+
+- **Public API** (`commonMain`) — KDoc is required on every `public` or `internal expect` declaration:
+  classes, data classes, enums (including each enum constant whose meaning isn't obvious), companion
+  object properties, and composable functions. Use `@param`, `@property`, and `@return` tags where
+  applicable. Include a short usage snippet in KDoc when the behaviour is non-trivial.
+- **Internal/private helpers** — a single-line KDoc comment is enough when the name alone does not
+  convey the *why* (e.g. workarounds, non-obvious throttling decisions, coordinate-space
+  transformations).
+- **Platform implementations** (`androidMain`, `iosMain`) — document any platform-specific
+  constraint, limitation, or quirk that a future contributor would need to know (e.g. "Codabar is
+  not supported by AVCaptureMetadataOutput — Vision is used instead").
+- **`scanner/README.md`** — update the relevant section whenever a new public type, composable, or
+  supported format is added. Add a new section if the feature is significant enough to warrant one.
+
 ### Running the Build
 
 ```shell

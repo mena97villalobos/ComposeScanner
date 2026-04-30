@@ -27,12 +27,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.abs
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.coroutines.delay
 
 private data class ActiveDetection(val result: BarcodeResult, val lastSeen: TimeMark)
+
+// Mutable placement record used during collision resolution.
+private data class TooltipPlacement(val key: String, var x: Float, var y: Float)
 
 private val TooltipBackground = Color(0xDD101827)
 private val TooltipBorder = Color(0xFF38BDF8)
@@ -42,14 +46,51 @@ private val TooltipWidth = 180.dp
 private val TooltipEstimatedHeight = 56.dp
 
 /**
- * Displays a live camera viewfinder that scans for barcodes.
+ * Displays a live camera viewfinder that scans for barcodes and QR codes.
  *
- * A tooltip is drawn over each detected barcode showing its format and value.
- * Tapping a tooltip selects that barcode, fires [onBarcodeSelected], and clears
- * all tooltips — the caller is responsible for removing the composable if desired.
+ * A floating tooltip is rendered over every barcode that is currently visible in the frame,
+ * showing its format label and decoded value. Tapping a tooltip:
+ * 1. Fires [onBarcodeSelected] with the corresponding [BarcodeResult].
+ * 2. Clears all tooltips.
  *
- * Multiple barcodes visible simultaneously each receive their own tooltip.
- * Tooltips disappear automatically ~2 seconds after the barcode leaves the frame.
+ * The caller is responsible for removing or hiding this composable after a selection is made
+ * (e.g. by toggling a `showScanner` state flag).
+ *
+ * Tooltips auto-expire roughly **2 seconds** after the barcode leaves the frame, so transient
+ * detections clean up without any extra bookkeeping from the caller.
+ *
+ * Multiple barcodes visible at the same time each receive their own independent tooltip.
+ *
+ * Camera permission is requested automatically on first composition. If the user denies it,
+ * a plain text message is shown in place of the viewfinder.
+ *
+ * ### Basic usage
+ * ```kotlin
+ * var showScanner by remember { mutableStateOf(true) }
+ *
+ * if (showScanner) {
+ *     BarcodeScanner(
+ *         modifier = Modifier.fillMaxSize(),
+ *         onBarcodeSelected = { result ->
+ *             println("Scanned: ${result.rawValue} (${result.format})")
+ *             showScanner = false
+ *         }
+ *     )
+ * }
+ * ```
+ *
+ * ### Filtering formats
+ * ```kotlin
+ * BarcodeScanner(
+ *     formats = BarcodeFormat.all2D,   // QR, Aztec, Data Matrix, PDF-417 only
+ *     onBarcodeSelected = { result -> … }
+ * )
+ * ```
+ *
+ * @param modifier Modifier applied to the scanner container. Usually [Modifier.fillMaxSize].
+ * @param formats The set of barcode symbologies to detect. Defaults to [BarcodeFormat.allFormats].
+ *   Narrowing this list can improve detection speed on some platforms.
+ * @param onBarcodeSelected Called on the main thread when the user taps a detected barcode tooltip.
  */
 @Composable
 fun BarcodeScanner(
@@ -86,30 +127,43 @@ fun BarcodeScanner(
             }
         )
 
-        activeDetections.forEach { (rawValue, detection) ->
-            key(rawValue) {
-                val pos = detection.result.bounds ?: BarcodeRect(0.5f, 0.5f)
+        val tooltipWidthPx = with(density) { TooltipWidth.toPx() }
+        val tooltipHeightPx = with(density) { TooltipEstimatedHeight.toPx() }
+        val marginPx = with(density) { 8.dp.toPx() }
+        val aboveOffsetPx = with(density) { 10.dp.toPx() }
 
-                with(density) {
-                    val centerXDp = (pos.centerX * maxWidthPx).toDp()
-                    val centerYDp = (pos.centerY * maxHeightPx).toDp()
-                    val maxWDp = maxWidthPx.toDp()
-                    val maxHDp = maxHeightPx.toDp()
+        // Compute the unclamped ideal position for each tooltip (centred above its barcode).
+        val initialPlacements = activeDetections.entries.map { (rawValue, detection) ->
+            val pos = detection.result.bounds ?: BarcodeRect(0.5f, 0.5f)
+            val x = (pos.centerX * maxWidthPx - tooltipWidthPx / 2)
+                .coerceIn(marginPx, maxWidthPx - tooltipWidthPx - marginPx)
+            val y = (pos.centerY * maxHeightPx - tooltipHeightPx - aboveOffsetPx)
+                .coerceIn(marginPx, maxHeightPx - tooltipHeightPx - marginPx)
+            TooltipPlacement(key = rawValue, x = x, y = y)
+        }
 
-                    val offsetX = (centerXDp - TooltipWidth / 2)
-                        .coerceIn(8.dp, maxWDp - TooltipWidth - 8.dp)
-                    val offsetY = (centerYDp - TooltipEstimatedHeight - 10.dp)
-                        .coerceIn(8.dp, maxHDp - TooltipEstimatedHeight - 8.dp)
+        val resolvedPlacements = resolveCollisions(
+            placements = initialPlacements,
+            widthPx = tooltipWidthPx,
+            heightPx = tooltipHeightPx,
+            containerWidthPx = maxWidthPx,
+            containerHeightPx = maxHeightPx
+        )
 
-                    BarcodeTooltip(
-                        result = detection.result,
-                        modifier = Modifier.absoluteOffset(x = offsetX, y = offsetY),
-                        onClick = {
-                            onBarcodeSelectedState.value(detection.result)
-                            activeDetections.clear()
-                        }
-                    )
-                }
+        resolvedPlacements.forEach { placement ->
+            val detection = activeDetections[placement.key] ?: return@forEach
+            key(placement.key) {
+                BarcodeTooltip(
+                    result = detection.result,
+                    modifier = Modifier.absoluteOffset(
+                        x = with(density) { placement.x.toDp() },
+                        y = with(density) { placement.y.toDp() }
+                    ),
+                    onClick = {
+                        onBarcodeSelectedState.value(detection.result)
+                        activeDetections.clear()
+                    }
+                )
             }
         }
     }
@@ -155,3 +209,54 @@ internal expect fun PlatformBarcodeScanner(
     formats: List<BarcodeFormat>,
     onBarcodeDetected: (BarcodeResult) -> Unit
 )
+
+/**
+ * Iteratively pushes overlapping tooltip rectangles apart until none intersect or
+ * [maxIterations] is reached. Each pass resolves every overlapping pair by shifting
+ * both participants equally along the axis with the smaller overlap, then clamps them
+ * back within the container. Exits early when a pass produces no overlaps.
+ */
+private fun resolveCollisions(
+    placements: List<TooltipPlacement>,
+    widthPx: Float,
+    heightPx: Float,
+    containerWidthPx: Float,
+    containerHeightPx: Float,
+    maxIterations: Int = 15
+): List<TooltipPlacement> {
+    if (placements.size <= 1) return placements
+    val rects = placements.map { it.copy() }
+    // 4 px breathing room so tooltips don't sit flush against each other.
+    val gap = 4f
+
+    repeat(maxIterations) {
+        var anyOverlap = false
+        for (i in rects.indices) {
+            for (j in i + 1 until rects.size) {
+                val a = rects[i]
+                val b = rects[j]
+                val dx = b.x - a.x
+                val dy = b.y - a.y
+                val overlapX = widthPx + gap - abs(dx)
+                val overlapY = heightPx + gap - abs(dy)
+                if (overlapX <= 0 || overlapY <= 0) continue
+
+                anyOverlap = true
+                // Resolve along the axis that requires the smaller shift.
+                if (overlapX < overlapY) {
+                    val shift = overlapX / 2
+                    if (dx >= 0) { a.x -= shift; b.x += shift } else { a.x += shift; b.x -= shift }
+                } else {
+                    val shift = overlapY / 2
+                    if (dy >= 0) { a.y -= shift; b.y += shift } else { a.y += shift; b.y -= shift }
+                }
+                a.x = a.x.coerceIn(0f, containerWidthPx - widthPx)
+                a.y = a.y.coerceIn(0f, containerHeightPx - heightPx)
+                b.x = b.x.coerceIn(0f, containerWidthPx - widthPx)
+                b.y = b.y.coerceIn(0f, containerHeightPx - heightPx)
+            }
+        }
+        if (!anyOverlap) return rects
+    }
+    return rects
+}
