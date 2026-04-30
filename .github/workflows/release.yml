@@ -71,12 +71,22 @@ jobs:
           :scanner:compileKotlinIosSimulatorArm64
           :scanner:compileKotlinIosX64
 
-      - name: Build demo app
+      - name: Build sample APK
         run: ./gradlew :composeApp:assembleDebug
 
       # Dokka 1.9.x is incompatible with configuration cache — run without it.
       - name: Generate API docs (Dokka HTML)
         run: ./gradlew :scanner:dokkaHtml --no-configuration-cache
+
+      # Collect all release assets into predictably named files before the
+      # release step so the paths can reference $COMPOSESCANNER_VERSION.
+      - name: Stage release assets
+        run: |
+          VERSION="$COMPOSESCANNER_VERSION"
+          cp composeApp/build/outputs/apk/debug/composeApp-debug.apk \
+             "composescanner-sample-${VERSION}.apk"
+          (cd scanner/build/dokka/html && \
+             zip -r "$GITHUB_WORKSPACE/scannerKit-docs-${VERSION}.zip" .)
 
       - name: Publish Android artifact to GitHub Packages
         env:
@@ -89,6 +99,17 @@ jobs:
         with:
           generate_release_notes: true
           prerelease: ${{ contains(github.ref_name, '-') }}
+          files: |
+            composescanner-sample-${{ env.COMPOSESCANNER_VERSION }}.apk
+            scannerKit-docs-${{ env.COMPOSESCANNER_VERSION }}.zip
+
+      # Keep the APK accessible from the Actions run UI independently of the release.
+      - name: Upload sample APK as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: composescanner-sample-${{ env.COMPOSESCANNER_VERSION }}
+          path: composescanner-sample-${{ env.COMPOSESCANNER_VERSION }}.apk
+          retention-days: 90
 
       - name: Upload docs as GitHub Pages artifact
         uses: actions/upload-pages-artifact@v3
