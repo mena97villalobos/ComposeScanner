@@ -174,3 +174,24 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+  # ── 5. Notify BOM repository ──────────────────────────────────────────────
+  # Fires after all artifacts (Android + iOS) are published so the BOM can
+  # resolve the new version immediately upon receiving the dispatch event.
+  notify-bom:
+    needs: publish-ios
+    runs-on: ubuntu-latest
+    steps:
+      - name: Notify BOM repository
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          curl -X POST https://api.github.com/repos/mena97villalobos/ComposeLibsBom/dispatches \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${{ secrets.BOM_REPO_TOKEN }}" \
+            -d '{
+              "event_type": "library-released",
+              "client_payload": {
+                "artifact": "ComposeScanner",
+                "version": "'"$VERSION"'"
+              }
+            }'
