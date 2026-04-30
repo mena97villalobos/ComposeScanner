@@ -51,6 +51,8 @@ import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
 import platform.darwin.dispatch_queue_create
 
+private const val MAX_TRACKED_BARCODES = 200
+
 @OptIn(ExperimentalForeignApi::class)
 @Composable
 internal actual fun PlatformBarcodeScanner(
@@ -137,6 +139,15 @@ private class BarcodeMetadataDelegate @ObjCObjectBase.OverrideInit constructor(
     var previewLayer: AVCaptureVideoPreviewLayer? = null
     private val lastDetectedMarks = HashMap<String, TimeMark>()
 
+    private fun evictIfNeeded() {
+        if (lastDetectedMarks.size < MAX_TRACKED_BARCODES) return
+        val expired = lastDetectedMarks.entries
+            .filter { it.value.elapsedNow() > 2.seconds }
+            .map { it.key }
+        expired.forEach { lastDetectedMarks.remove(it) }
+        if (lastDetectedMarks.size >= MAX_TRACKED_BARCODES) lastDetectedMarks.clear()
+    }
+
     override fun captureOutput(
         output: AVCaptureOutput,
         didOutputMetadataObjects: List<*>,
@@ -147,6 +158,7 @@ private class BarcodeMetadataDelegate @ObjCObjectBase.OverrideInit constructor(
             .filterIsInstance<AVMetadataMachineReadableCodeObject>()
             .forEach { obj ->
                 val value = obj.stringValue ?: return@forEach
+                evictIfNeeded()
                 val format = obj.type?.toBarcodeFormat() ?: BarcodeFormat.UNKNOWN
                 val last = lastDetectedMarks[value]
                 if (last == null || last.elapsedNow() > 1.seconds) {
@@ -190,6 +202,15 @@ private class BarcodeCodabarDelegate @ObjCObjectBase.OverrideInit constructor(
     private var lastProcessedMark: TimeMark? = null
     private val visionHandler = VNSequenceRequestHandler()
 
+    private fun evictIfNeeded() {
+        if (lastDetectedMarks.size < MAX_TRACKED_BARCODES) return
+        val expired = lastDetectedMarks.entries
+            .filter { it.value.elapsedNow() > 2.seconds }
+            .map { it.key }
+        expired.forEach { lastDetectedMarks.remove(it) }
+        if (lastDetectedMarks.size >= MAX_TRACKED_BARCODES) lastDetectedMarks.clear()
+    }
+
     override fun captureOutput(
         output: AVCaptureOutput,
         didOutputSampleBuffer: CMSampleBufferRef?,
@@ -198,6 +219,7 @@ private class BarcodeCodabarDelegate @ObjCObjectBase.OverrideInit constructor(
         val lastProcessed = lastProcessedMark
         if (lastProcessed != null && lastProcessed.elapsedNow() < 0.33.seconds) return
         lastProcessedMark = TimeSource.Monotonic.markNow()
+        evictIfNeeded()
 
         val sampleBuffer = didOutputSampleBuffer ?: return
 

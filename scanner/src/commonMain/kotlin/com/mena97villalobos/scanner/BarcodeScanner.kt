@@ -127,10 +127,10 @@ fun BarcodeScanner(
             }
         )
 
-        val tooltipWidthPx = with(density) { TooltipWidth.toPx() }
-        val tooltipHeightPx = with(density) { TooltipEstimatedHeight.toPx() }
-        val marginPx = with(density) { 8.dp.toPx() }
-        val aboveOffsetPx = with(density) { 10.dp.toPx() }
+        val tooltipWidthPx = remember(density) { with(density) { TooltipWidth.toPx() } }
+        val tooltipHeightPx = remember(density) { with(density) { TooltipEstimatedHeight.toPx() } }
+        val marginPx = remember(density) { with(density) { 8.dp.toPx() } }
+        val aboveOffsetPx = remember(density) { with(density) { 10.dp.toPx() } }
 
         // Compute the unclamped ideal position for each tooltip (centred above its barcode).
         val initialPlacements = activeDetections.entries.map { (rawValue, detection) ->

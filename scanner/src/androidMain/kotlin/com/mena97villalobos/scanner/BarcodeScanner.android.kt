@@ -13,6 +13,7 @@ import androidx.camera.view.PreviewView
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,6 +30,9 @@ import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
+import java.util.concurrent.Executors
+
+private const val MAX_TRACKED_BARCODES = 200
 
 @SuppressLint("UnsafeOptInUsageError")
 @Composable
@@ -40,7 +44,16 @@ internal actual fun PlatformBarcodeScanner(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val onBarcodeDetectedState = rememberUpdatedState(onBarcodeDetected)
-    val lastDetectedTimes = remember { HashMap<String, Long>() }
+    val lastDetectedTimes = remember {
+        object : java.util.LinkedHashMap<String, Long>(64, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?) =
+                size > MAX_TRACKED_BARCODES
+        }
+    }
+    val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
+    DisposableEffect(Unit) {
+        onDispose { analysisExecutor.shutdown() }
+    }
 
     var hasCameraPermission by remember {
         mutableStateOf(
@@ -79,7 +92,7 @@ internal actual fun PlatformBarcodeScanner(
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .build()
 
-                imageAnalysis.setAnalyzer(ContextCompat.getMainExecutor(ctx)) { imageProxy ->
+                imageAnalysis.setAnalyzer(analysisExecutor) { imageProxy ->
                     val mediaImage = imageProxy.image
                     if (mediaImage != null) {
                         val rotationDegrees = imageProxy.imageInfo.rotationDegrees
@@ -113,6 +126,7 @@ internal actual fun PlatformBarcodeScanner(
                                     }
                                 }
                             }
+                            .addOnFailureListener { /* non-fatal: frame dropped; imageProxy closed in addOnCompleteListener */ }
                             .addOnCompleteListener { imageProxy.close() }
                     } else {
                         imageProxy.close()
