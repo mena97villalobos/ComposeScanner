@@ -1,9 +1,12 @@
+import java.net.URL
+
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
     alias(libs.plugins.androidKotlinMultiplatformLibrary)
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
     alias(libs.plugins.androidLint)
+    alias(libs.plugins.dokka)
     id("maven-publish")
 }
 
@@ -113,6 +116,42 @@ kotlin {
         }
     }
 
+}
+
+tasks.named<org.jetbrains.dokka.gradle.DokkaTask>("dokkaHtml") {
+    moduleName.set("scannerKit")
+    dokkaSourceSets {
+        // Treat README.md as the module landing page so consumers see the
+        // getting-started guide alongside the generated API reference.
+        named("commonMain") {
+            includes.from("module.md")
+            sourceLink {
+                localDirectory.set(file("src/commonMain/kotlin"))
+                remoteUrl.set(
+                    URL("https://github.com/mena97villalobos/ComposeScanner/blob/main/scanner/src/commonMain/kotlin")
+                )
+                remoteLineSuffix.set("#L")
+            }
+        }
+        named("androidMain") {
+            sourceLink {
+                localDirectory.set(file("src/androidMain/kotlin"))
+                remoteUrl.set(
+                    URL("https://github.com/mena97villalobos/ComposeScanner/blob/main/scanner/src/androidMain/kotlin")
+                )
+                remoteLineSuffix.set("#L")
+            }
+        }
+        named("iosMain") {
+            sourceLink {
+                localDirectory.set(file("src/iosMain/kotlin"))
+                remoteUrl.set(
+                    URL("https://github.com/mena97villalobos/ComposeScanner/blob/main/scanner/src/iosMain/kotlin")
+                )
+                remoteLineSuffix.set("#L")
+            }
+        }
+    }
 }
 
 publishing {

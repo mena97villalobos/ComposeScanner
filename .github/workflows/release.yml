@@ -9,6 +9,8 @@ on:
 permissions:
   contents: write   # create GitHub Release + upload assets
   packages: write   # publish to GitHub Packages
+  pages: write      # deploy to GitHub Pages
+  id-token: write   # required by deploy-pages OIDC verification
 
 concurrency:
   group: release-${{ github.workflow }}-${{ github.ref }}
@@ -37,7 +39,7 @@ jobs:
             exit 1
           fi
 
-  # ── 2. Build, test, publish Android artifact, create GitHub Release ───────
+  # ── 2. Build, test, generate docs, publish Android artifact, create Release ──
   build-and-release:
     needs: validate
     runs-on: ubuntu-latest
@@ -72,6 +74,10 @@ jobs:
       - name: Build demo app
         run: ./gradlew :composeApp:assembleDebug
 
+      # Dokka 1.9.x is incompatible with configuration cache — run without it.
+      - name: Generate API docs (Dokka HTML)
+        run: ./gradlew :scanner:dokkaHtml --no-configuration-cache
+
       - name: Publish Android artifact to GitHub Packages
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -83,6 +89,11 @@ jobs:
         with:
           generate_release_notes: true
           prerelease: ${{ contains(github.ref_name, '-') }}
+
+      - name: Upload docs as GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: scanner/build/dokka/html
 
   # ── 3. Assemble XCFramework and publish iOS artifacts ─────────────────────
   # macOS runner required: Kotlin/Native XCFramework linkage needs Apple toolchain.
@@ -127,3 +138,18 @@ jobs:
           :scanner:publishIosSimulatorArm64PublicationToGitHubPackagesRepository
           :scanner:publishIosX64PublicationToGitHubPackagesRepository
           :scanner:publishKotlinMultiplatformPublicationToGitHubPackagesRepository
+
+  # ── 4. Deploy API docs to GitHub Pages ───────────────────────────────────
+  # Runs in parallel with publish-ios once build-and-release has uploaded the
+  # pages artifact. Requires GitHub Pages to be enabled on the repo:
+  # Settings → Pages → Source: GitHub Actions.
+  deploy-pages:
+    needs: build-and-release
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
