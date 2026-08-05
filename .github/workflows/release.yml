@@ -59,7 +59,7 @@ jobs:
             echo "COMPOSESCANNER_VERSION=${RAW_TAG#v}"
           } >> "$GITHUB_ENV"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.RELEASE_TAG }}
           fetch-depth: 0
@@ -120,7 +120,7 @@ jobs:
       RELEASE_TAG: ${{ needs.validate.outputs.tag }}
       COMPOSESCANNER_VERSION: ${{ needs.validate.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.RELEASE_TAG }}
 
@@ -225,7 +225,7 @@ jobs:
       RELEASE_TAG: ${{ needs.validate.outputs.tag }}
       COMPOSESCANNER_VERSION: ${{ needs.validate.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.RELEASE_TAG }}
 
