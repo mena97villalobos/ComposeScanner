@@ -156,7 +156,6 @@ jobs:
           ./gradlew
           :scanner:compileKotlinIosArm64
           :scanner:compileKotlinIosSimulatorArm64
-          :scanner:compileKotlinIosX64
           :scanner:compileTestKotlinIosSimulatorArm64
 
       - name: Build demo APK
@@ -275,7 +274,7 @@ jobs:
       #
       # One publishAll* task keeps the root `kotlinMultiplatform` module — the
       # module consumers actually depend on — in the same unit of work as the
-      # android/iosArm64/iosSimulatorArm64/iosX64 modules.
+      # android/iosArm64/iosSimulatorArm64 modules.
       #
       # Maven Central is the eventual home for this artifact. When Sonatype
       # credentials and a GPG key exist, that becomes an extra `maven { }`

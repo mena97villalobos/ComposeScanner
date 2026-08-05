@@ -7,7 +7,7 @@ A **Kotlin Multiplatform** barcode and QR-code scanning library for Android and 
 | Android | CameraX 1.5.1 | ML Kit Barcode Scanning 17.3.0 |
 | iOS | AVFoundation | `AVCaptureMetadataOutput` + Vision (Codabar only) |
 
-- **Maven coordinate:** `com.mena97villalobos:scanner:1.1.0` — published to **GitHub Packages**, which requires an access token even though the repository is public. See [Installation](#installation).
+- **Maven coordinate:** `com.mena97villalobos:scanner:2.0.0` — published to **GitHub Packages**, which requires an access token even though the repository is public. See [Installation](#installation).
 - **iOS XCFramework:** `scannerKit`, attached to every GitHub Release as `scannerKit.xcframework.zip`.
 - **API reference:** <https://mena97villalobos.github.io/ComposeScanner/>
 - **Step-by-step integration guide:** [ComposeScanner wiki](https://github.com/mena97villalobos/ComposeScanner/wiki) → [Getting Started](https://github.com/mena97villalobos/ComposeScanner/wiki/Getting-Started)
@@ -39,6 +39,7 @@ A **Kotlin Multiplatform** barcode and QR-code scanning library for Android and 
 - [Third-party licensing and app size](#third-party-licensing-and-app-size)
 - [Privacy](#privacy)
 - [Limitations](#limitations)
+- [Upgrading to 2.0.0](#upgrading-to-200)
 - [Upgrading to 1.1.0](#upgrading-to-110)
 - [Architecture overview](#architecture-overview)
 
@@ -67,11 +68,11 @@ The camera keeps running after a selection — nothing pauses on its own. Remove
 | Android `compileSdk` of the **consumer** | **36** or newer | not this AAR itself (`minCompileSdk=1`) but its AndroidX dependencies: `androidx.core:core:1.18.0` and `androidx.activity:activity-compose:1.13.0` both declare `minCompileSdk=36`, and AGP fails the build below it |
 | Android Gradle Plugin of the **consumer** | **8.9.1** or newer | `minAndroidGradlePluginVersion` of those same AndroidX artifacts |
 | iOS deployment target | **14.0** for the framework to link; **15.0** for Codabar | the published `scannerKit.framework` declares `MinimumOSVersion 14.0`; Codabar uses `VNBarcodeSymbologyCodabar`, which Apple added in iOS 15 |
-| Kotlin | **2.3.20** or newer | the klibs are produced by 2.3.20 and an older Kotlin/Native compiler cannot read them |
-| Compose Multiplatform | **1.10.3** or newer | `runtime`, `ui` and `foundation` 1.10.3 are exposed as `api` dependencies |
+| Kotlin | **2.3.21** or newer | the klibs are produced by 2.3.21 and an older Kotlin/Native compiler cannot read them |
+| Compose Multiplatform | **1.11.1** or newer | `runtime`, `ui` and `foundation` 1.11.1 are exposed as `api` dependencies |
 | JDK (to build the library) | **17** | see [CONTRIBUTING.md](../CONTRIBUTING.md) |
 
-The iOS demo app in this repository builds with a deployment target of 18.2, so 14.x/15.x are the framework's declared floor rather than a tested configuration. iOS targets published: `iosArm64`, `iosSimulatorArm64`, `iosX64`. There is no desktop, web, or plain-JVM target.
+The iOS demo app in this repository builds with a deployment target of 18.2, so 14.x/15.x are the framework's declared floor rather than a tested configuration. iOS targets published: `iosArm64` and `iosSimulatorArm64`. `iosX64` (the Intel simulator) was dropped in 2.0.0 — Compose Multiplatform 1.11 stopped publishing iosX64 artifacts, so the target can no longer be built. Apple silicon simulators use `iosSimulatorArm64`. There is no desktop, web, or plain-JVM target.
 
 ---
 
@@ -132,7 +133,7 @@ Kotlin Multiplatform consumer — declare it once in `commonMain`:
 kotlin {
     sourceSets {
         commonMain.dependencies {
-            implementation("com.mena97villalobos:scanner:1.1.0")
+            implementation("com.mena97villalobos:scanner:2.0.0")
         }
     }
 }
@@ -143,13 +144,13 @@ Android-only consumer:
 ```kotlin
 // build.gradle.kts (your app module)
 dependencies {
-    implementation("com.mena97villalobos:scanner:1.1.0")
+    implementation("com.mena97villalobos:scanner:2.0.0")
 }
 ```
 
-Both use the same coordinate. `com.mena97villalobos:scanner` is the root Kotlin Multiplatform module; Gradle Module Metadata resolves it to the platform module your target needs — `scanner-android`, `scanner-iosarm64`, `scanner-iossimulatorarm64` or `scanner-iosx64`. Those names show up in dependency reports and in the GitHub Packages listing; depend on the root coordinate, not on them.
+Both use the same coordinate. `com.mena97villalobos:scanner` is the root Kotlin Multiplatform module; Gradle Module Metadata resolves it to the platform module your target needs — `scanner-android`, `scanner-iosarm64` or `scanner-iossimulatorarm64`. Those names show up in dependency reports and in the GitHub Packages listing; depend on the root coordinate, not on them.
 
-The following are `api` dependencies and therefore land on your compile classpath: `org.jetbrains.compose.runtime:runtime`, `org.jetbrains.compose.ui:ui` and `org.jetbrains.compose.foundation:foundation` (1.10.3). `kotlinx-coroutines-core` 1.9.0 and the Kotlin stdlib are `implementation`/runtime dependencies.
+The following are `api` dependencies and therefore land on your compile classpath: `org.jetbrains.compose.runtime:runtime`, `org.jetbrains.compose.ui:ui` and `org.jetbrains.compose.foundation:foundation` (1.11.1). `kotlinx-coroutines-core` 1.9.0 and the Kotlin stdlib are `implementation`/runtime dependencies.
 
 Each release also dispatches a `library-released` event to [`mena97villalobos/ComposeLibsBom`](https://github.com/mena97villalobos/ComposeLibsBom); if you use that BOM, consult its own documentation for the platform coordinate.
 
@@ -181,19 +182,19 @@ For a normal KMP app, your shared module depends on the library and the iOS fram
 ```kotlin
 // build.gradle.kts (your shared module)
 kotlin {
-    listOf(iosArm64(), iosSimulatorArm64(), iosX64()).forEach { target ->
+    listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
         target.binaries.framework {
             baseName = "shared"
             isStatic = true
             // Only needed if Swift/Obj-C must see scannerKit's own declarations.
             // Calling the composables from Kotlin does not require it.
-            export("com.mena97villalobos:scanner:1.1.0")
+            export("com.mena97villalobos:scanner:2.0.0")
         }
     }
     sourceSets {
         // api(), not implementation(): export() requires an `api` dependency.
         commonMain.dependencies {
-            api("com.mena97villalobos:scanner:1.1.0")
+            api("com.mena97villalobos:scanner:2.0.0")
         }
     }
 }
@@ -542,7 +543,7 @@ Camera frames are processed **entirely on-device**. The library performs no netw
 
 ## Limitations
 
-Known gaps in 1.1.0, stated here rather than silently omitted. None of these features exist:
+Known gaps in 2.0.0, stated here rather than silently omitted. None of these features exist:
 
 - **No continuous-detection callback.** Values leave the library only when the user taps a tooltip.
 - **No torch/flash control**, and no exposure, zoom or focus controls.
@@ -556,6 +557,36 @@ Known gaps in 1.1.0, stated here rather than silently omitted. None of these fea
 - **No Swift Package Manager or CocoaPods distribution**, and no Maven Central artifact. GitHub Packages with a token is the only Gradle channel.
 - **Android/iOS only.** No desktop, web, or plain-JVM targets.
 - **No instrumented test suite.** `scanner/src/androidDeviceTest/` is configured in the build but has no sources; camera behaviour is verified by hand on hardware.
+
+---
+
+## Upgrading to 2.0.0
+
+**`iosX64` is gone.** The Intel-simulator target and its `scanner-iosx64` artifact are no longer
+published. Compose Multiplatform 1.11 stopped shipping `iosX64` artifacts, so the target can no
+longer be built at all — this is an upstream removal, not a choice.
+
+The Kotlin API is **unchanged**; no declaration was added, removed or renamed. If you build for
+`iosArm64` and `iosSimulatorArm64` — every Apple silicon Mac and every physical device — the
+upgrade is a version-number change and nothing else.
+
+If you still declare `iosX64`, remove it:
+
+```kotlin
+kotlin {
+    // Before
+    listOf(iosArm64(), iosSimulatorArm64(), iosX64()).forEach { … }
+    // After
+    listOf(iosArm64(), iosSimulatorArm64()).forEach { … }
+}
+```
+
+Keeping `iosX64` fails at dependency resolution, not at compile time: Gradle reports that
+`com.mena97villalobos:scanner` has no variant matching `iosX64`. Staying on 1.1.x is the only way
+to keep that target.
+
+Also in 2.0.0: Compose Multiplatform 1.11.1, Kotlin 2.3.21, and Dokka 2.2.0 (which is
+configuration-cache compatible, so building the docs no longer needs `--no-configuration-cache`).
 
 ---
 

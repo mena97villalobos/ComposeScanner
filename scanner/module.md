@@ -39,7 +39,7 @@ if (scanning) {
 ## Getting the library
 
 ```kotlin
-implementation("com.mena97villalobos:scanner:1.1.0")
+implementation("com.mena97villalobos:scanner:2.0.0")
 ```
 
 The artifact is published to **GitHub Packages**

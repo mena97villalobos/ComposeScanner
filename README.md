@@ -34,9 +34,9 @@ optional fixed `width`/`height`.
 | Platform | Requirements | Camera | Decoding |
 |---|---|---|---|
 | Android | `minSdk` 24, compiled against SDK 36 | CameraX `androidx.camera:*:1.5.1` | ML Kit `com.google.mlkit:barcode-scanning:17.3.0` |
-| iOS | `iosArm64`, `iosSimulatorArm64`, `iosX64` | AVFoundation `AVCaptureSession` | `AVCaptureMetadataOutput`, plus Vision for Codabar |
+| iOS | `iosArm64`, `iosSimulatorArm64` | AVFoundation `AVCaptureSession` | `AVCaptureMetadataOutput`, plus Vision for Codabar |
 
-Built with Kotlin 2.3.20 and Compose Multiplatform 1.10.3. The Gradle build sets no explicit iOS
+Built with Kotlin 2.3.21 and Compose Multiplatform 1.11.1. The Gradle build sets no explicit iOS
 deployment target, so the produced `scannerKit.framework` declares the Kotlin/Native default of
 **iOS 14.0**; Codabar additionally needs iOS 15, where `VNBarcodeSymbologyCodabar` was introduced.
 The bundled demo Xcode project targets iOS 18.2, so 14.x/15.x are the declared floor rather than a
@@ -84,12 +84,12 @@ gpr.token=ghp_yourTokenWithReadPackagesScope
 Then depend on the library from `commonMain` (or from an Android-only module):
 
 ```kotlin
-implementation("com.mena97villalobos:scanner:1.1.0")
+implementation("com.mena97villalobos:scanner:2.0.0")
 ```
 
 `com.mena97villalobos:scanner` is the root Kotlin Multiplatform module — the one you depend on.
 Gradle resolves it to the platform modules (`scanner-android`, `scanner-iosarm64`,
-`scanner-iossimulatorarm64`, `scanner-iosx64`), which you may see in dependency reports but
+`scanner-iossimulatorarm64`), which you may see in dependency reports but
 should not reference directly.
 
 ### iOS
@@ -103,11 +103,11 @@ kotlin {
     listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
         target.binaries.framework {
             baseName = "Shared"
-            export("com.mena97villalobos:scanner:1.1.0")
+            export("com.mena97villalobos:scanner:2.0.0")
         }
     }
     sourceSets.commonMain.dependencies {
-        api("com.mena97villalobos:scanner:1.1.0")
+        api("com.mena97villalobos:scanner:2.0.0")
     }
 }
 ```

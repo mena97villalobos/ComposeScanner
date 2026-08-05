@@ -48,13 +48,9 @@ kotlin {
     val xcfName = "scannerKit"
     val xcf = org.jetbrains.kotlin.gradle.plugin.mpp.apple.XCFrameworkConfig(project, xcfName)
 
-    iosX64 {
-        binaries.framework {
-            baseName = xcfName
-            xcf.add(this)
-        }
-    }
-
+    // iosX64 (Intel simulator) is deliberately absent. Compose Multiplatform 1.11
+    // and androidx.lifecycle 2.11 stopped publishing iosX64 artifacts, so the target
+    // cannot be built against them. Apple silicon simulators use iosSimulatorArm64.
     iosArm64 {
         binaries.framework {
             baseName = xcfName
@@ -123,7 +119,7 @@ kotlin {
         iosMain {
             dependencies {
                 // Add iOS-specific dependencies here. This a source set created by Kotlin Gradle
-                // Plugin (KGP) that each specific iOS target (e.g., iosX64) depends on as
+                // Plugin (KGP) that each specific iOS target (e.g., iosArm64) depends on as
                 // part of KMP’s default source set hierarchy. Note that this source set depends
                 // on common by default and will correctly pull the iOS artifacts of any
                 // KMP dependencies declared in commonMain.
@@ -178,7 +174,7 @@ publishing {
         artifact(javadocJar)
 
         // POM metadata applies to ALL publications — the root kotlinMultiplatform module
-        // plus the android/iosX64/iosArm64/iosSimulatorArm64 ones. Note that this is also
+        // plus the android/iosArm64/iosSimulatorArm64 ones. Note that this is also
         // exactly the metadata Maven Central requires; the only pieces still missing for a
         // Central migration are the Sonatype host config and GPG signing, so that stays a
         // later flip rather than a rewrite.

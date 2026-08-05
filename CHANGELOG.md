@@ -5,6 +5,51 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] - 2026-08-05
+
+Drops the `iosX64` (Intel simulator) target. The Kotlin API is unchanged — no public
+declaration was added, removed or renamed — but a published artifact disappears, so
+this is a major version.
+
+### Removed
+
+- **`iosX64` target and the `scanner-iosx64` artifact.** Compose Multiplatform 1.11
+  stopped publishing `iosX64` artifacts (`runtime-iosx64`, `ui-iosx64` and
+  `foundation-iosx64` are absent from Maven Central for 1.11.1, while `-iosarm64`
+  resolves), so the target can no longer be built against the current Compose. This is
+  an upstream removal rather than a project decision. The published set is now the root
+  `scanner` module plus `scanner-android`, `scanner-iosarm64` and
+  `scanner-iossimulatorarm64`; the `scannerKit` XCFramework contains `iosArm64` and
+  `iosSimulatorArm64`.
+
+  Consumers building for Apple silicon simulators (`iosSimulatorArm64`) and physical
+  devices (`iosArm64`) are unaffected. A build that still declares `iosX64` fails at
+  dependency resolution with no matching variant; remove the target, or stay on 1.1.x.
+
+### Changed
+
+- Compose Multiplatform 1.10.3 -> 1.11.1.
+- Kotlin 2.3.20 -> 2.3.21, realigning the `kotlin` and `kotlinStdlib` version-catalog
+  entries, which had drifted apart.
+- Dokka 1.9.20 -> 2.2.0, including the migration to the `dokka { }` extension and
+  `dokkaGeneratePublicationHtml`. Dokka 2.x is configuration-cache compatible, so the
+  `--no-configuration-cache` workaround is gone from the release workflow and from the
+  contributor docs.
+- GitHub Actions bumps: `setup-java` v5, `setup-android` v4.0.1, `cache` v6,
+  `action-gh-release` v3.0.2.
+
+### Notes
+
+Three dependency updates were deliberately held, each blocked by the Android Gradle
+Plugin rather than by anything in this project:
+
+- Gradle 9.6.1 — AGP 8.11.2 uses `org.gradle.api.problems.internal.InternalProblems`,
+  removed in Gradle 9.6.0.
+- `androidx.lifecycle` 2.11.0 — requires `compileSdk` 37 and AGP 9.1.0+.
+- `compose.material3` 1.12.0-alpha03 (demo app only) — requires `compileSdk` 37.
+
+They move together with the AGP major upgrade.
+
 ## [1.1.0] - 2026-08-05
 
 First release of the library as a public, open-source project. This is primarily a
@@ -83,6 +128,7 @@ Initial release.
 - API documentation, generated with Dokka and deployed to GitHub Pages.
 - CI for pull requests, and a release workflow publishing to GitHub Packages.
 
+[2.0.0]: https://github.com/mena97villalobos/ComposeScanner/compare/v1.1.0...v2.0.0
 [1.1.0]: https://github.com/mena97villalobos/ComposeScanner/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/mena97villalobos/ComposeScanner/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/mena97villalobos/ComposeScanner/releases/tag/v1.0.0

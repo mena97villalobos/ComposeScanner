@@ -61,7 +61,6 @@ jobs:
           ./gradlew
           :scanner:compileKotlinIosArm64
           :scanner:compileKotlinIosSimulatorArm64
-          :scanner:compileKotlinIosX64
           :scanner:compileTestKotlinIosSimulatorArm64
 
       - name: Build demo app

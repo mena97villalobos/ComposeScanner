@@ -144,7 +144,6 @@ com.mena97villalobos.scanner                     # root kotlinMultiplatform modu
 com.mena97villalobos.scanner-android
 com.mena97villalobos.scanner-iosarm64
 com.mena97villalobos.scanner-iossimulatorarm64
-com.mena97villalobos.scanner-iosx64
 ```
 
 List what exists:
