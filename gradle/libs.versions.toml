@@ -11,7 +11,7 @@ androidx-lifecycle = "2.10.0"
 androidx-testExt = "1.3.0"
 composeMultiplatform = "1.10.3"
 junit = "4.13.2"
-kotlin = "2.3.20"
+kotlin = "2.4.10"
 # Demo-app only. This alpha must never be referenced from the `scanner` module —
 # a published library may not drag a pre-release Compose artifact onto consumers.
 material3 = "1.10.0-alpha05"
