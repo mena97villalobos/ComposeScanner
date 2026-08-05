@@ -1,49 +1,75 @@
 version: 2
 
+# Monthly, and everything batched into as few pull requests as possible.
+#
+# Dependabot groups are scoped to a single `updates` entry, so it cannot put a
+# Gradle bump and a GitHub Actions bump in the same pull request. The minimum is
+# therefore one PR per ecosystem per month — two, and usually fewer, since a
+# month with no updates in an ecosystem produces nothing at all.
+
 updates:
   # Gradle dependencies, including everything declared in gradle/libs.versions.toml.
   - package-ecosystem: gradle
     directory: "/"
     schedule:
-      interval: weekly
+      interval: monthly
       day: monday
       time: "06:00"
-    open-pull-requests-limit: 5
+    # One grouped PR at a time; a second would only ever be a leftover.
+    open-pull-requests-limit: 1
     labels:
       - dependencies
     commit-message:
       prefix: "deps"
     groups:
-      # AndroidX and CameraX ship in lockstep; one PR per family instead of a
-      # dozen that each have to re-run the full macOS + Linux matrix.
-      androidx:
+      gradle-dependencies:
+        applies-to: version-updates
         patterns:
-          - "androidx.*"
-      compose:
-        patterns:
-          - "org.jetbrains.compose*"
-          - "org.jetbrains.androidx.lifecycle*"
+          - "*"
+        update-types:
+          - major
+          - minor
+          - patch
     ignore:
-      # Kotlin, AGP and the Compose compiler are coupled to each other and to
-      # the KMP toolchain; bump those by hand, together, after checking the
+      # Kotlin, AGP and the Compose compiler are coupled to each other and to the
+      # KMP toolchain; bump those by hand, together, after checking the
       # compatibility matrix.
+      #
+      # Both the Maven coordinates AND the Gradle plugin ids are listed. Listing
+      # only the coordinates is not enough: the version catalog's `kotlin` entry
+      # also drives the `org.jetbrains.kotlin.multiplatform` and
+      # `org.jetbrains.kotlin.plugin.compose` plugin aliases, and a bump reaching
+      # the catalog through a plugin id slips past a coordinate-only rule.
       - dependency-name: "org.jetbrains.kotlin:*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "org.jetbrains.kotlin.*"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: "com.android.tools.build:*"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "com.android.*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
-  # Actions used by the workflows in this directory. They are pinned to commit
-  # SHAs, so Dependabot is the mechanism that moves those SHAs forward — without
-  # it the pins silently rot.
+  # Actions used by the workflows in this directory. Third-party actions are
+  # pinned to commit SHAs, so Dependabot is the mechanism that moves those SHAs
+  # forward — without it the pins silently rot.
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
-      interval: weekly
+      interval: monthly
       day: monday
       time: "06:00"
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 1
     labels:
       - dependencies
       - ci
     commit-message:
       prefix: "ci"
+    groups:
+      github-actions:
+        applies-to: version-updates
+        patterns:
+          - "*"
+        update-types:
+          - major
+          - minor
+          - patch
