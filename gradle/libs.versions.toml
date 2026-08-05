@@ -7,14 +7,14 @@ androidx-activity = "1.13.0"
 androidx-appcompat = "1.7.1"
 androidx-core = "1.18.0"
 androidx-espresso = "3.7.0"
-androidx-lifecycle = "2.10.0"
+androidx-lifecycle = "2.11.0"
 androidx-testExt = "1.3.0"
-composeMultiplatform = "1.10.3"
+composeMultiplatform = "1.11.1"
 junit = "4.13.2"
-kotlin = "2.3.20"
+kotlin = "2.3.21"
 # Demo-app only. This alpha must never be referenced from the `scanner` module —
 # a published library may not drag a pre-release Compose artifact onto consumers.
-material3 = "1.10.0-alpha05"
+material3 = "1.12.0-alpha03"
 kotlinStdlib = "2.3.21"
 # Pinned to what Compose Multiplatform 1.10.3 already puts on the commonMain
 # classpath (via androidx.compose.runtime 1.10.5), so declaring it explicitly
@@ -28,7 +28,7 @@ mlkit-barcode = "17.3.0"
 # 1.9.20 is the final 1.x release and is EOL. Dokka 2.x is the upgrade path but
 # requires a breaking rewrite of the dokka {} DSL, so it is deferred past v1.1.0.
 # 1.9.x is also not configuration-cache compatible (see scanner/build.gradle.kts).
-dokka = "1.9.20"
+dokka = "2.2.0"
 
 [libraries]
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
