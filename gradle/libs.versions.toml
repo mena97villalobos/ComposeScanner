@@ -20,7 +20,7 @@ kotlinStdlib = "2.3.20"
 # classpath (via androidx.compose.runtime 1.10.5), so declaring it explicitly
 # changes no resolved version — it only makes the dependency ours instead of
 # an accident of Compose's transitive graph.
-kotlinx-coroutines = "1.9.0"
+kotlinx-coroutines = "1.11.0"
 runner = "1.5.2"
 core = "1.5.0"
 camerax = "1.5.1"
