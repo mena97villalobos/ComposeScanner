@@ -124,8 +124,7 @@ More targeted tasks:
 ./gradlew :scanner:lint                 # Android Lint on the library
 ./gradlew :scanner:testAndroidHostTest  # JVM-hosted Android unit tests
 ./gradlew :scanner:iosSimulatorArm64Test  # iOS unit tests (requires macOS)
-# Dokka 1.9.x is not configuration-cache compatible, hence the flag:
-./gradlew :scanner:dokkaHtml --no-configuration-cache   # generate the API reference
+./gradlew :scanner:dokkaGeneratePublicationHtml  # generate the API reference
 ```
 
 To compile the iOS Kotlin sources without a Mac — useful for catching type errors

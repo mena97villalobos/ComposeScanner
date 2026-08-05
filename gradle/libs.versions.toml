@@ -7,28 +7,34 @@ androidx-activity = "1.13.0"
 androidx-appcompat = "1.7.1"
 androidx-core = "1.18.0"
 androidx-espresso = "3.7.0"
+# Held at 2.10.0: 2.11.0 drops the iosX64 (Intel simulator) target, which this
+# library still publishes. See the note on composeMultiplatform below.
 androidx-lifecycle = "2.10.0"
 androidx-testExt = "1.3.0"
+# Held at 1.10.3. Compose Multiplatform 1.11 stopped publishing iosX64 artifacts
+# (runtime/ui/foundation-iosx64 are 404 on Maven Central for 1.11.1, while
+# -iosarm64 is present), so moving to 1.11 requires dropping the iosX64 target
+# from this library and from its published artifact set.
 composeMultiplatform = "1.10.3"
 junit = "4.13.2"
-kotlin = "2.3.20"
+kotlin = "2.3.21"
 # Demo-app only. This alpha must never be referenced from the `scanner` module —
 # a published library may not drag a pre-release Compose artifact onto consumers.
+# Held at 1.10.0-alpha05: 1.12.0-alpha03 pulls androidx.compose.material
+# 1.12.0-beta01, which requires compileSdk 37, and AGP 8.11.2 supports at most 36.
 material3 = "1.10.0-alpha05"
 kotlinStdlib = "2.3.21"
-# Pinned to what Compose Multiplatform 1.10.3 already puts on the commonMain
-# classpath (via androidx.compose.runtime 1.10.5), so declaring it explicitly
-# changes no resolved version — it only makes the dependency ours instead of
-# an accident of Compose's transitive graph.
+# Declared explicitly rather than inherited from Compose's transitive graph:
+# BarcodeScanner uses kotlinx.coroutines.delay, so the dependency should be ours
+# to control instead of an accident of whatever Compose happens to pull in.
 kotlinx-coroutines = "1.11.0"
 runner = "1.5.2"
 core = "1.5.0"
 camerax = "1.5.1"
 mlkit-barcode = "17.3.0"
-# 1.9.20 is the final 1.x release and is EOL. Dokka 2.x is the upgrade path but
-# requires a breaking rewrite of the dokka {} DSL, so it is deferred past v1.1.0.
-# 1.9.x is also not configuration-cache compatible (see scanner/build.gradle.kts).
-dokka = "1.9.20"
+# Dokka 2.x. Unlike the EOL 1.9.x line it is configuration-cache compatible, so no
+# docs or publish task needs --no-configuration-cache (see scanner/build.gradle.kts).
+dokka = "2.2.0"
 
 [libraries]
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
