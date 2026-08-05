@@ -198,7 +198,7 @@ jobs:
 
       # Keep the APK accessible from the Actions run UI independently of the release.
       - name: Upload demo APK as workflow artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: composescanner-demo-${{ env.COMPOSESCANNER_VERSION }}-debug
           path: composescanner-demo-${{ env.COMPOSESCANNER_VERSION }}-debug.apk
