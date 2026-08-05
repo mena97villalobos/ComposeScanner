@@ -17,3 +17,24 @@ captures
 !*.xcworkspace/contents.xcworkspacedata
 **/xcshareddata/WorkspaceSettings.xcsettings
 node_modules/
+
+# Xcode can be configured to place DerivedData inside the project directory.
+DerivedData/
+
+# Editors other than IntelliJ/Android Studio (.idea is covered above).
+.vscode/
+
+# Android Studio / IntelliJ heap dumps from the memory profiler.
+*.hprof
+
+# Per-machine AI-agent config. .claude/settings.json is intentionally tracked and
+# shared; only the *.local.json overlay is per-developer. Previously ignored only
+# by the maintainer's global gitignore, so an external contributor running
+# `git add -A` would otherwise sweep their own local config into a PR.
+.claude/settings.local.json
+
+# Safety net for a public repo: this project ships a library and has no release
+# signing config, but nothing here should ever hold signing material.
+*.jks
+*.keystore
+keystore.properties

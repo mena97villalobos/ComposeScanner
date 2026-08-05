@@ -1,0 +1,93 @@
+ComposeScanner (scannerKit)
+Copyright 2025 Bryan Mena
+
+This product includes software developed by Bryan Mena and is licensed under
+the Apache License, Version 2.0 (see the LICENSE file in this repository).
+
+================================================================================
+THIRD-PARTY DEPENDENCIES
+================================================================================
+
+ComposeScanner does not vendor third-party source code, but the published
+artifacts declare the dependencies listed below. Consumers resolve them
+transitively and are therefore bound by the corresponding licences.
+
+--------------------------------------------------------------------------------
+1. Apache License, Version 2.0
+--------------------------------------------------------------------------------
+
+The following dependencies are licensed under the Apache License, Version 2.0.
+A copy of that licence is in the LICENSE file of this repository, and is also
+available at https://www.apache.org/licenses/LICENSE-2.0
+
+AndroidX CameraX (androidMain) — Copyright The Android Open Source Project
+    androidx.camera:camera-core
+    androidx.camera:camera-camera2
+    androidx.camera:camera-lifecycle
+    androidx.camera:camera-view
+
+AndroidX Activity / Core / Lifecycle — Copyright The Android Open Source Project
+    androidx.activity:activity-compose
+    androidx.core:core-ktx
+    org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose
+
+Kotlin — Copyright JetBrains s.r.o. and Kotlin Programming Language contributors
+    org.jetbrains.kotlin:kotlin-stdlib
+    org.jetbrains.kotlinx:kotlinx-coroutines-core
+
+Compose Multiplatform — Copyright JetBrains s.r.o.
+    org.jetbrains.compose.runtime:runtime
+    org.jetbrains.compose.ui:ui
+    org.jetbrains.compose.foundation:foundation
+    org.jetbrains.compose.material3:material3
+
+Jetpack Compose — Copyright The Android Open Source Project
+    Resolved on Android as the platform backing for the Compose Multiplatform
+    artifacts above (androidx.compose.*).
+
+--------------------------------------------------------------------------------
+2. Google ML Kit — PROPRIETARY, NOT OPEN SOURCE
+--------------------------------------------------------------------------------
+
+    com.google.mlkit:barcode-scanning
+    com.google.android.gms:play-services-* (transitive)
+
+These are NOT open-source components. They are proprietary Google software
+distributed under, and governed by:
+
+    ML Kit Terms of Service    https://developers.google.com/ml-kit/terms
+    Google APIs Terms of Service
+                               https://developers.google.com/terms
+
+ComposeScanner's Android implementation uses ML Kit for barcode decoding.
+Any application that depends on the Android artifact of this library therefore
+inherits those terms and is responsible for complying with them, in addition to
+the Apache-2.0 licence covering ComposeScanner's own code. The Apache-2.0
+licence of this project does NOT extend to, and cannot relicense, these
+components.
+
+Applications shipping ML Kit and Play Services are also expected to surface the
+open-source notices of those SDKs in-app. The supported way to do that is the
+Google Play services OSS licences plugin:
+
+    com.google.android.gms.oss-licenses-plugin
+    https://developers.google.com/android/guides/opensource
+
+The iOS implementation of this library does NOT use ML Kit or Play Services.
+
+--------------------------------------------------------------------------------
+3. Apple system frameworks (iOS) — NOT REDISTRIBUTED
+--------------------------------------------------------------------------------
+
+The iOS implementation links against the following frameworks, which are part
+of the Apple operating system and are provided by the device at runtime. They
+are NOT redistributed by this project, and no Apple code is contained in the
+published artifacts:
+
+    AVFoundation    camera capture and metadata-based barcode detection
+    Vision          barcode detection for formats AVFoundation does not cover
+    CoreGraphics    geometry / coordinate-space conversion
+    UIKit           view hosting for the camera preview layer
+
+Use of these frameworks is governed by the Apple SDK and developer programme
+agreements that apply to the consuming application.

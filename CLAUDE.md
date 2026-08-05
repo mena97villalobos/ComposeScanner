@@ -21,7 +21,8 @@ scanner/src/
   iosMain/      — iOS actual implementations (AVFoundation, Vision framework)
   commonTest/   — shared unit tests
   androidHostTest/   — JVM-hosted Android unit tests
-  androidDeviceTest/ — on-device Android instrumented tests
+  iosTest/           — iOS unit tests, run on the simulator
+  androidDeviceTest/ — on-device instrumented tests (declared; no sources yet)
 ```
 
 ## How to Modify Code
@@ -32,7 +33,9 @@ scanner/src/
 2. Implement for Android in `scanner/src/androidMain/` with platform-specific camera/decoding libraries.
 3. Implement for iOS in `scanner/src/iosMain/` using AVFoundation + Vision.
 4. Expose it in the demo app (`composeApp/src/commonMain/kotlin/.../App.kt`).
-5. Cover it with tests in `commonTest/` or `androidDeviceTest/`.
+5. Cover it with tests. Put platform-agnostic logic in `commonTest/`; put platform mapping
+   logic in `androidHostTest/` or `iosTest/`. Make helpers `internal`, never `private`, when they
+   need to be reachable from a test source set.
 
 ### Rules
 
@@ -63,9 +66,14 @@ Every addition or change to the `scanner` module **must** include documentation:
 ### Running the Build
 
 ```shell
-./gradlew :scanner:build          # build + test the library
-./gradlew :composeApp:assembleDebug  # build the demo app
+./gradlew :scanner:build                  # build + lint + test the library (all targets)
+./gradlew :scanner:testAndroidHostTest    # common + Android host unit tests
+./gradlew :scanner:iosSimulatorArm64Test  # iOS unit tests (requires macOS)
+./gradlew :composeApp:assembleDebug       # build the demo app
 ```
+
+The camera does not work in the Android emulator or the iOS Simulator — verifying any scanning
+change requires a physical device.
 
 ---
 
@@ -107,3 +115,19 @@ Fall back to Grep/Glob/Read **only** when the graph doesn't cover what you need.
 2. Use `detect_changes` for code review.
 3. Use `get_affected_flows` to understand impact.
 4. Use `query_graph` pattern="tests_for" to check coverage.
+
+---
+
+## Agent skills
+
+### Issue tracker
+
+Issues live as GitHub issues in `mena97villalobos/ComposeScanner`, managed with the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five canonical triage roles, used verbatim as label strings. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context — one `CONTEXT.md` plus `docs/adr/` at the repo root. See `docs/agents/domain.md`.

@@ -1,0 +1,27 @@
+# Blank issues are disabled: a scanner bug without platform, OS version,
+# library version, device and barcode format cannot be reproduced, and the
+# forms above are what enforce those fields.
+blank_issues_enabled: false
+
+contact_links:
+  - name: Question or usage help
+    # Requires Settings → General → Features → Discussions to be enabled on the
+    # repository. Remove this entry if Discussions stays off, or the link 404s.
+    url: https://github.com/mena97villalobos/ComposeScanner/discussions/categories/q-a
+    about: >
+      "How do I…" belongs in Discussions, not the issue tracker. Ask here for
+      integration help, Gradle/GitHub Packages setup, or API guidance.
+
+  - name: Ideas and design discussion
+    url: https://github.com/mena97villalobos/ComposeScanner/discussions/categories/ideas
+    about: >
+      Half-formed ideas and "would you accept a PR that…" questions. File a
+      Feature request once the shape of the API is clear.
+
+  - name: API reference (scannerKit)
+    url: https://mena97villalobos.github.io/ComposeScanner/
+    about: Generated KDoc for every public type, published on each release.
+
+  - name: Release notes and downloads
+    url: https://github.com/mena97villalobos/ComposeScanner/releases
+    about: Changelogs, the XCFramework, the API docs zip, and the demo APK.

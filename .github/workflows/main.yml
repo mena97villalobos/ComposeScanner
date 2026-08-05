@@ -1,0 +1,89 @@
+name: Main
+
+# Runs the same checks as pr.yml on every push to main. Beyond catching a bad
+# merge, this exists for the Gradle cache: gradle/actions/setup-gradle only
+# WRITES cache entries from the default branch, so without a main-branch run
+# every PR job starts from a cold cache and re-downloads the whole toolchain.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: main-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Kept deliberately in sync with .github/workflows/pr.yml.
+jobs:
+  check:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
+
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+        with:
+          # Explicit, because seeding the shared cache is the whole point of
+          # this workflow. (It is also the default on the default branch.)
+          cache-read-only: false
+
+      # Kotlin/Native pulls a large toolchain into ~/.konan on first use and
+      # setup-gradle's cache does not cover it. Keyed on the version catalog
+      # because that is what pins the Kotlin version.
+      - name: Cache Kotlin/Native toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.konan
+          key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: konan-${{ runner.os }}-
+
+      - name: Lint
+        run: ./gradlew :scanner:lint
+
+      - name: Unit tests (common + Android host)
+        run: ./gradlew :scanner:testAndroidHostTest
+
+      - name: Compile iOS Kotlin (main + test)
+        run: >
+          ./gradlew
+          :scanner:compileKotlinIosArm64
+          :scanner:compileKotlinIosSimulatorArm64
+          :scanner:compileKotlinIosX64
+          :scanner:compileTestKotlinIosSimulatorArm64
+
+      - name: Build demo app
+        run: ./gradlew :composeApp:assembleDebug
+
+  test-ios:
+    runs-on: macos-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+        with:
+          cache-read-only: false
+
+      - name: Cache Kotlin/Native toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.konan
+          key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: konan-${{ runner.os }}-
+
+      - name: Unit tests (iOS simulator)
+        run: ./gradlew :scanner:iosSimulatorArm64Test

@@ -1,4 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.CAMERA" />
+
+    <!--
+      A bare CAMERA permission makes Google Play infer android.hardware.camera as
+      REQUIRED, which would hide every app that merely depends on this library from
+      camera-less devices (Chromebooks, TVs, some tablets). That is not a call a
+      library gets to make for its consumers, so both features are declared optional
+      here. An app that genuinely requires a camera re-declares them with
+      required="true" in its own manifest — the merger ORs the required flag, so
+      true always wins over the library's false.
+    -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 </manifest>

@@ -5,73 +5,161 @@ on:
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+"
       - "v[0-9]+.[0-9]+.[0-9]+-*"
+  # Lets a wedged release be re-driven without deleting and re-pushing the tag
+  # (e.g. the publish job died on a transient GitHub Packages 5xx).
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to (re-)run, e.g. v1.1.0"
+        required: true
+        type: string
 
+# Least privilege: the workflow default is read-only and every job re-declares
+# exactly what it needs. A job-level `permissions:` block REPLACES this one
+# wholesale, so each job's list below is complete rather than additive.
 permissions:
-  contents: write   # create GitHub Release + upload assets
-  packages: write   # publish to GitHub Packages
-  pages: write      # deploy to GitHub Pages
-  id-token: write   # required by deploy-pages OIDC verification
+  contents: read
 
 concurrency:
-  group: release-${{ github.workflow }}-${{ github.ref }}
+  # Keyed on the tag, not github.ref, so a workflow_dispatch re-run of v1.1.0
+  # serialises against the original tag-push run instead of racing it.
+  group: release-${{ github.workflow }}-${{ github.event.inputs.tag || github.ref_name }}
   cancel-in-progress: false
+
+env:
+  # Published root coordinate. Used by the duplicate-version pre-flight guard.
+  MAVEN_GROUP_ID: com.mena97villalobos
 
 jobs:
 
-  # ── 1. Validate tag format and ancestry ───────────────────────────────────
+  # ── 1. Validate tag format, ancestry, and that the version is unpublished ──
   validate:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read   # duplicate-version pre-flight guard
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      version: ${{ steps.resolve.outputs.version }}
+    steps:
+      # Resolved before checkout so the checkout can pin the tag: on
+      # workflow_dispatch GITHUB_REF_NAME is the branch, not the tag. Every
+      # later job consumes these outputs instead of reading GITHUB_REF_NAME.
+      - name: Resolve release tag and version
+        id: resolve
+        env:
+          RAW_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          {
+            echo "tag=${RAW_TAG}"
+            echo "version=${RAW_TAG#v}"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "RELEASE_TAG=${RAW_TAG}"
+            echo "COMPOSESCANNER_VERSION=${RAW_TAG#v}"
+          } >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+          fetch-depth: 0
+
+      - name: Verify tag format
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$ ]]; then
+            echo "::error::Release tags must look like v1.2.3 or v1.2.3-rc1 (leading v, semver core). Got '$RELEASE_TAG'."
+            exit 1
+          fi
+
+      - name: Verify tag is reachable from main
+        run: |
+          # Explicit refspec: checkout only fetched the tag, so origin/main
+          # would not otherwise exist as a remote-tracking ref.
+          git fetch origin main:refs/remotes/origin/main
+          # HEAD is the tagged commit because checkout pinned RELEASE_TAG, which
+          # is correct for tag pushes and workflow_dispatch re-runs alike
+          # (GITHUB_SHA would be the branch head on a dispatch).
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::Tagged commit $(git rev-parse HEAD) is not reachable from origin/main."
+            exit 1
+          fi
+
+      - name: Fail fast if the version is already in GitHub Packages
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # GitHub Packages refuses to overwrite an existing version, and the
+          # publish job is ~20 minutes in, so check up front. A missing package
+          # (first release of a coordinate) or an unreadable Packages API must
+          # NOT block the release — only a confirmed version hit is fatal.
+          status=0
+          for artifact in scanner scanner-android; do
+            name="${MAVEN_GROUP_ID}.${artifact}"
+            if ! body=$(gh api --paginate "/users/${GITHUB_REPOSITORY_OWNER}/packages/maven/${name}/versions" 2>/dev/null); then
+              echo "::notice::Could not list versions of ${name} (not published yet, or the token lacks packages:read) — skipping its duplicate check."
+              continue
+            fi
+            if printf '%s' "$body" | jq -e --arg v "$COMPOSESCANNER_VERSION" 'any(.[]; .name == $v)' > /dev/null; then
+              echo "::error::${name}:${COMPOSESCANNER_VERSION} already exists in GitHub Packages. Delete that package version (see .github/RELEASING.md) or tag a new version."
+              status=1
+            fi
+          done
+          exit "$status"
+
+  # ── 2. Build, test, docs, staged assets, DRAFT GitHub Release ─────────────
+  # The release is created as a draft on purpose: nothing is publicly visible
+  # until `finalize` confirms every artifact is actually live.
+  build:
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # create the draft release and upload its assets
+    # Computed once for the whole job; every step below reads these instead of
+    # re-deriving the version from GITHUB_REF_NAME.
+    env:
+      RELEASE_TAG: ${{ needs.validate.outputs.tag }}
+      COMPOSESCANNER_VERSION: ${{ needs.validate.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
-
-      - name: Verify tag format and ancestry on main
-        run: |
-          TAG="${GITHUB_REF_NAME}"
-          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$ ]]; then
-            echo "Release tags must look like v1.2.3 or v1.2.3-rc1 (leading v, semver core)."
-            exit 1
-          fi
-          git fetch origin main
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
-            echo "Tagged commit must be reachable from origin/main."
-            exit 1
-          fi
-
-  # ── 2. Build, test, generate docs, publish Android artifact, create Release ──
-  build-and-release:
-    needs: validate
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set library version from tag
-        run: echo "COMPOSESCANNER_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+          ref: ${{ env.RELEASE_TAG }}
 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
 
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+
+      # Kotlin/Native pulls a large toolchain into ~/.konan on first use and
+      # setup-gradle's cache does not cover it. Keyed on the version catalog
+      # because that is what pins the Kotlin version.
+      - name: Cache Kotlin/Native toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.konan
+          key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: konan-${{ runner.os }}-
 
       - name: Lint
         run: ./gradlew :scanner:lint
 
-      - name: Unit tests
+      # commonTest compiles into the Android host test compilation, so this
+      # covers the shared tests too. The iOS side runs on macOS in `publish`.
+      - name: Unit tests (common + Android host)
         run: ./gradlew :scanner:testAndroidHostTest
 
-      - name: Compile iOS Kotlin
+      - name: Compile iOS Kotlin (main + test)
         run: >
           ./gradlew
           :scanner:compileKotlinIosArm64
           :scanner:compileKotlinIosSimulatorArm64
           :scanner:compileKotlinIosX64
+          :scanner:compileTestKotlinIosSimulatorArm64
 
-      - name: Build sample APK
+      - name: Build demo APK
         run: ./gradlew :composeApp:assembleDebug
 
       # Dokka 1.9.x is incompatible with configuration cache — run without it.
@@ -79,36 +167,41 @@ jobs:
         run: ./gradlew :scanner:dokkaHtml --no-configuration-cache
 
       # Collect all release assets into predictably named files before the
-      # release step so the paths can reference $COMPOSESCANNER_VERSION.
+      # release step so the paths can reference $COMPOSESCANNER_VERSION. The
+      # APK name says "-debug" out loud: there is no release keystore, so the
+      # demo ships debug-signed and must not be mistaken for a shippable build.
       - name: Stage release assets
         run: |
-          VERSION="$COMPOSESCANNER_VERSION"
           cp composeApp/build/outputs/apk/debug/composeApp-debug.apk \
-             "composescanner-sample-${VERSION}.apk"
+             "composescanner-demo-${COMPOSESCANNER_VERSION}-debug.apk"
           (cd scanner/build/dokka/html && \
-             zip -r "$GITHUB_WORKSPACE/scannerKit-docs-${VERSION}.zip" .)
+             zip -r "$GITHUB_WORKSPACE/scannerKit-docs-${COMPOSESCANNER_VERSION}.zip" .)
 
-      - name: Publish Android artifact to GitHub Packages
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITHUB_ACTOR: ${{ github.actor }}
-        run: ./gradlew :scanner:publishAndroidPublicationToGitHubPackagesRepository
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+      - name: Create draft GitHub Release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          draft: true
           generate_release_notes: true
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          prerelease: ${{ contains(needs.validate.outputs.tag, '-') }}
+          body: |
+            `composescanner-demo-${{ env.COMPOSESCANNER_VERSION }}-debug.apk` is a **debug-signed**
+            build of the sample app, published for convenience only — it is not a shippable artifact
+            and cannot upgrade a Play-signed install.
+
+            The library itself is published to GitHub Packages as
+            `com.mena97villalobos:scanner:${{ env.COMPOSESCANNER_VERSION }}`. Consuming it requires a
+            personal access token with the `read:packages` scope — see `.github/RELEASING.md`.
           files: |
-            composescanner-sample-${{ env.COMPOSESCANNER_VERSION }}.apk
+            composescanner-demo-${{ env.COMPOSESCANNER_VERSION }}-debug.apk
             scannerKit-docs-${{ env.COMPOSESCANNER_VERSION }}.zip
 
       # Keep the APK accessible from the Actions run UI independently of the release.
-      - name: Upload sample APK as workflow artifact
+      - name: Upload demo APK as workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: composescanner-sample-${{ env.COMPOSESCANNER_VERSION }}
-          path: composescanner-sample-${{ env.COMPOSESCANNER_VERSION }}.apk
+          name: composescanner-demo-${{ env.COMPOSESCANNER_VERSION }}-debug
+          path: composescanner-demo-${{ env.COMPOSESCANNER_VERSION }}-debug.apk
           retention-days: 90
 
       - name: Upload docs as GitHub Pages artifact
@@ -116,23 +209,48 @@ jobs:
         with:
           path: scanner/build/dokka/html
 
-  # ── 3. Assemble XCFramework and publish iOS artifacts ─────────────────────
-  # macOS runner required: Kotlin/Native XCFramework linkage needs Apple toolchain.
-  publish-ios:
-    needs: build-and-release
+  # ── 3. Run iOS tests, assemble the XCFramework, publish EVERYTHING ────────
+  # One job, on macOS. macOS is required for XCFramework linkage and for the
+  # simulator tests, and it builds the Android AAR just fine — so every
+  # publication ships from here. Publishing the platform modules and the
+  # `kotlinMultiplatform` root module from separate jobs used to leave a public
+  # release whose `com.mena97villalobos:scanner:<v>` coordinate did not resolve.
+  publish:
+    needs: [validate, build]
     runs-on: macos-latest
+    permissions:
+      contents: write   # attach the XCFramework to the draft release
+      packages: write   # publish to GitHub Packages
+    env:
+      RELEASE_TAG: ${{ needs.validate.outputs.tag }}
+      COMPOSESCANNER_VERSION: ${{ needs.validate.outputs.version }}
     steps:
       - uses: actions/checkout@v4
-
-      - name: Set library version from tag
-        run: echo "COMPOSESCANNER_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+        with:
+          ref: ${{ env.RELEASE_TAG }}
 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
 
-      - uses: gradle/actions/setup-gradle@v4
+      # macOS runners do not ship the Android SDK; the android publication
+      # built here needs it.
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
+
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+
+      - name: Cache Kotlin/Native toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.konan
+          key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: konan-${{ runner.os }}-
+
+      # The only place the iOS side of commonTest actually executes; the Linux
+      # job can compile it but not run it.
+      - name: Unit tests (iOS simulator)
+        run: ./gradlew :scanner:iosSimulatorArm64Test
 
       - name: Assemble release XCFramework
         run: ./gradlew :scanner:assembleScannerKitXCFramework
@@ -142,31 +260,48 @@ jobs:
           cd scanner/build/XCFrameworks/release
           zip -r "$GITHUB_WORKSPACE/scannerKit.xcframework.zip" scannerKit.xcframework
 
-      - name: Upload XCFramework to GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: scannerKit.xcframework.zip
+      # `gh release upload` rather than action-gh-release: it targets the draft
+      # by tag without having to restate draft:true (which the action would
+      # need, or it would publish the release early), and --clobber makes a
+      # workflow_dispatch re-run idempotent.
+      - name: Attach XCFramework to the draft release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload "$RELEASE_TAG" scannerKit.xcframework.zip --clobber
 
-      - name: Publish iOS and KMP metadata to GitHub Packages
+      # LAST on purpose: GitHub Packages refuses to overwrite an existing
+      # version, so this is the only genuinely non-idempotent step in the whole
+      # release. Everything before it can be re-run for free.
+      #
+      # One publishAll* task keeps the root `kotlinMultiplatform` module — the
+      # module consumers actually depend on — in the same unit of work as the
+      # android/iosArm64/iosSimulatorArm64/iosX64 modules.
+      #
+      # Maven Central is the eventual home for this artifact. When Sonatype
+      # credentials and a GPG key exist, that becomes an extra `maven { }`
+      # repository in scanner/build.gradle.kts plus one more publish task here;
+      # nothing about this job's shape has to change.
+      # --no-configuration-cache is mandatory, not incidental: every publication now
+      # carries a -javadoc artifact built from dokkaHtml, so the publish task graph
+      # reaches Dokka 1.9.x, which is not configuration-cache compatible — and
+      # org.gradle.configuration-cache=true is set in gradle.properties.
+      - name: Publish all publications to GitHub Packages
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_ACTOR: ${{ github.actor }}
-        run: >
-          ./gradlew
-          :scanner:publishIosArm64PublicationToGitHubPackagesRepository
-          :scanner:publishIosSimulatorArm64PublicationToGitHubPackagesRepository
-          :scanner:publishIosX64PublicationToGitHubPackagesRepository
-          :scanner:publishKotlinMultiplatformPublicationToGitHubPackagesRepository
+        run: ./gradlew :scanner:publishAllPublicationsToGitHubPackagesRepository --no-configuration-cache
 
   # ── 4. Deploy API docs to GitHub Pages ───────────────────────────────────
-  # Runs in parallel with publish-ios once build-and-release has uploaded the
-  # pages artifact. Requires GitHub Pages to be enabled on the repo:
-  # Settings → Pages → Source: GitHub Actions.
+  # Runs in parallel with `publish` once build has uploaded the pages artifact.
+  # Requires GitHub Pages to be enabled: Settings → Pages → Source: GitHub Actions.
   deploy-pages:
-    needs: build-and-release
+    needs: build
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write      # deploy to GitHub Pages
+      id-token: write   # required by deploy-pages OIDC verification
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -175,23 +310,53 @@ jobs:
         id: deployment
         uses: actions/deploy-pages@v4
 
-  # ── 5. Notify BOM repository ──────────────────────────────────────────────
-  # Fires after all artifacts (Android + iOS) are published so the BOM can
-  # resolve the new version immediately upon receiving the dispatch event.
-  notify-bom:
-    needs: publish-ios
+  # ── 5. Make the release visible ───────────────────────────────────────────
+  # Everything is live by now: packages published, XCFramework attached, docs
+  # deployed. Flipping the draft here is what makes the release atomic — if any
+  # upstream job fails, the release simply stays a draft and no consumer ever
+  # sees a version whose Gradle coordinate does not resolve.
+  finalize:
+    needs: [validate, publish, deploy-pages]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}   # no checkout here, so gh needs this
+          RELEASE_TAG: ${{ needs.validate.outputs.tag }}
+        run: gh release edit "$RELEASE_TAG" --draft=false
+
+  # ── 6. Notify BOM repository ──────────────────────────────────────────────
+  # Fires only after the release is public and every artifact resolves, so the
+  # BOM never picks up a version that later gets rolled back.
+  notify-bom:
+    needs: [validate, finalize]
+    runs-on: ubuntu-latest
+    permissions: {}   # uses BOM_REPO_TOKEN against another repo; needs nothing here
     steps:
       - name: Notify BOM repository
+        env:
+          # Passed via env, never interpolated into the command line, so the
+          # token cannot leak through `set -x` or the process table.
+          BOM_REPO_TOKEN: ${{ secrets.BOM_REPO_TOKEN }}
+          VERSION: ${{ needs.validate.outputs.version }}
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          curl -X POST https://api.github.com/repos/mena97villalobos/ComposeLibsBom/dispatches \
+          if [ -z "${BOM_REPO_TOKEN}" ]; then
+            echo "::error::BOM_REPO_TOKEN is unset or empty — cannot notify ComposeLibsBom."
+            exit 1
+          fi
+          # curl exits 0 on a 401/404 body, so assert the status explicitly:
+          # a silent auth failure here used to report a green release.
+          http_status=$(curl -sS -o /dev/null -w '%{http_code}' \
+            -X POST https://api.github.com/repos/mena97villalobos/ComposeLibsBom/dispatches \
             -H "Accept: application/vnd.github+json" \
-            -H "Authorization: Bearer ${{ secrets.BOM_REPO_TOKEN }}" \
-            -d '{
-              "event_type": "library-released",
-              "client_payload": {
-                "artifact": "ComposeScanner",
-                "version": "'"$VERSION"'"
-              }
-            }'
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            -H "Authorization: Bearer ${BOM_REPO_TOKEN}" \
+            -d "{\"event_type\":\"library-released\",\"client_payload\":{\"artifact\":\"ComposeScanner\",\"version\":\"${VERSION}\"}}")
+          if [ "$http_status" != "204" ]; then
+            echo "::error::repository_dispatch to ComposeLibsBom returned HTTP ${http_status} (expected 204). Check that BOM_REPO_TOKEN is valid and has repo scope on ComposeLibsBom."
+            exit 1
+          fi
+          echo "Dispatched library-released ${VERSION} to ComposeLibsBom."

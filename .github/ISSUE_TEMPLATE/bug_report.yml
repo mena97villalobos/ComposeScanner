@@ -1,0 +1,115 @@
+name: Bug report
+description: Something in scannerKit does not work as documented.
+title: "[Bug]: "
+labels: ["bug", "needs triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Scanner bugs are almost always platform-, device- or format-specific, so
+        the fields below are required — without them a report cannot be
+        reproduced and will be closed as unactionable.
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: What you expected, and what happened instead.
+      placeholder: |
+        Expected: onBarcodeSelected fires once when I tap the tooltip.
+        Actual: it fires repeatedly while the camera is pointed at the code.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      description: Select every platform on which you reproduced this.
+      multiple: true
+      options:
+        - Android
+        - iOS
+    validations:
+      required: true
+
+  - type: input
+    id: os-version
+    attributes:
+      label: OS version
+      description: The exact OS build you reproduced on.
+      placeholder: "Android 15 (API 35) / iOS 18.4"
+    validations:
+      required: true
+
+  - type: input
+    id: library-version
+    attributes:
+      label: scannerKit version
+      description: The version of `com.mena97villalobos:scanner` you are using.
+      placeholder: "1.1.0"
+    validations:
+      required: true
+
+  - type: input
+    id: device
+    attributes:
+      label: Device
+      description: >
+        Exact model, or the simulator/emulator image. Camera hardware and
+        autofocus behaviour differ enormously between devices.
+      placeholder: "Pixel 8 Pro / iPhone 13 mini / Android Emulator (Pixel 7 API 35)"
+    validations:
+      required: true
+
+  - type: input
+    id: barcode-format
+    attributes:
+      label: Barcode format
+      description: The symbology involved. Say "N/A" only if the bug is not about decoding.
+      placeholder: "QR_CODE, CODE_128, EAN_13, PDF417, Codabar…"
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Numbered steps. Include the composable call site and its parameters.
+      placeholder: |
+        1. Render `BarcodeScanner(formats = listOf(BarcodeFormat.QR_CODE), onBarcodeSelected = ...)`
+        2. Point the camera at the attached sample code
+        3. Observe the callback firing repeatedly
+    validations:
+      required: true
+
+  - type: textarea
+    id: sample-code
+    attributes:
+      label: Sample barcode or image
+      description: >
+        Attach the barcode you scanned (photo or generated image) if the bug is
+        format- or content-specific. Drag files into this field.
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / stack trace
+      description: Relevant logcat or Xcode console output. Pasted here it is formatted automatically.
+      render: text
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: confirmations
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and this is not a duplicate.
+          required: true
+        - label: I reproduced this on the latest released version of scannerKit.
+          required: true
+        - label: Camera permission was granted when I reproduced this.
+          required: true

@@ -19,9 +19,10 @@ scanner/src/
   commonMain/        — public API, expect declarations, platform-agnostic logic
   androidMain/       — Android actual implementations
   iosMain/           — iOS actual implementations
-  commonTest/        — shared unit tests
-  androidHostTest/   — JVM-hosted Android unit tests
-  androidDeviceTest/ — on-device Android instrumented tests
+  commonTest/        — shared unit tests (run on every target)
+  androidHostTest/   — JVM-hosted Android unit tests (Android-only pure logic)
+  iosTest/           — iOS unit tests, run on the simulator
+  androidDeviceTest/ — on-device instrumented tests (declared in the build; no sources yet)
 ```
 
 ## How to Modify Code
@@ -32,7 +33,9 @@ scanner/src/
 2. Implement for Android in `scanner/src/androidMain/` (CameraX, ML Kit, ZXing, etc.).
 3. Implement for iOS in `scanner/src/iosMain/` (AVFoundation, Vision framework).
 4. Expose it in the demo app (`composeApp/src/commonMain/kotlin/.../App.kt`).
-5. Cover it with tests in `commonTest/` or `androidDeviceTest/`.
+5. Cover it with tests. Put platform-agnostic logic in `commonTest/`; put platform mapping
+   logic in `androidHostTest/` or `iosTest/`. Make helpers `internal`, never `private`, when they
+   need to be reachable from a test source set.
 
 ### Rules
 
@@ -49,9 +52,14 @@ scanner/src/
 ### Build Commands
 
 ```shell
-./gradlew :scanner:build             # build + test the library
-./gradlew :composeApp:assembleDebug  # build the demo app
+./gradlew :scanner:build                  # build + lint + test the library (all targets)
+./gradlew :scanner:testAndroidHostTest    # common + Android host unit tests
+./gradlew :scanner:iosSimulatorArm64Test  # iOS unit tests (requires macOS)
+./gradlew :composeApp:assembleDebug       # build the demo app
 ```
+
+The camera does not work in the Android emulator or the iOS Simulator — verifying any scanning
+change requires a physical device.
 
 ---
 

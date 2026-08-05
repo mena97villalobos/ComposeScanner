@@ -1,0 +1,65 @@
+name: Feature request
+description: Propose a new scanning capability, format, or API for scannerKit.
+title: "[Feature]: "
+labels: ["enhancement", "needs triage"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+      description: >
+        Describe the use case, not the implementation. What are you trying to
+        build that scannerKit cannot express today?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed API
+      description: >
+        Sketch the public surface you would want in
+        `com.mena97villalobos.scanner`. Rough Kotlin is fine.
+      render: kotlin
+    validations:
+      required: false
+
+  - type: dropdown
+    id: platforms
+    attributes:
+      label: Which platforms does this need to work on?
+      description: >
+        A common API needs an `actual` on every target it is declared for, so a
+        feature only one platform can support has to be designed differently.
+      multiple: true
+      options:
+        - Android
+        - iOS
+        - Both
+    validations:
+      required: true
+
+  - type: input
+    id: barcode-format
+    attributes:
+      label: Barcode format (if this is a format request)
+      description: The symbology you need support for.
+      placeholder: "ITF-14, Aztec, DataBar Expanded…"
+    validations:
+      required: false
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you have considered
+      description: Workarounds you are using today, or other libraries that solve this.
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: contribution
+    attributes:
+      label: Contribution
+      options:
+        - label: I am willing to open a pull request for this.
+          required: false

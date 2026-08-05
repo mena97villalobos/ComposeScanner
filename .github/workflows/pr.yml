@@ -4,11 +4,21 @@ on:
   pull_request:
     branches: [main]
 
+# Nothing here writes anything; the release workflow owns all write scopes.
+permissions:
+  contents: read
+
 concurrency:
   group: pr-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Kept deliberately in sync with .github/workflows/main.yml — that workflow runs
+# the same checks on pushes to main so gradle/actions/setup-gradle has a
+# default-branch run in which to WRITE the Gradle cache. Without it every run
+# here is a cache miss, because setup-gradle is read-only off the default branch.
 jobs:
+  # Linux carries lint, the Android/common unit tests, iOS *compilation* and the
+  # demo app build — the cheap common case.
   check:
     runs-on: ubuntu-latest
 
@@ -20,24 +30,65 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+
+      # Kotlin/Native pulls a large toolchain into ~/.konan on first use and
+      # setup-gradle's cache does not cover it. Keyed on the version catalog
+      # because that is what pins the Kotlin version.
+      - name: Cache Kotlin/Native toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.konan
+          key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: konan-${{ runner.os }}-
 
       - name: Lint
         run: ./gradlew :scanner:lint
 
-      - name: Unit tests
+      # commonTest compiles into the Android host test compilation, so this is
+      # where the shared tests actually execute on Linux.
+      - name: Unit tests (common + Android host)
         run: ./gradlew :scanner:testAndroidHostTest
 
-      # Compile iOS Kotlin sources on Linux — no macOS runner needed.
-      # Catches type errors in commonMain/iosMain without paying macOS costs.
-      - name: Compile iOS Kotlin
+      # Compile iOS Kotlin sources on Linux — no macOS runner needed. Catches
+      # type errors in commonMain/iosMain (and in commonTest, via the test
+      # compilation) without paying macOS costs. Linking and *running* those
+      # tests needs an Apple toolchain; that is the test-ios job below.
+      - name: Compile iOS Kotlin (main + test)
         run: >
           ./gradlew
           :scanner:compileKotlinIosArm64
           :scanner:compileKotlinIosSimulatorArm64
           :scanner:compileKotlinIosX64
+          :scanner:compileTestKotlinIosSimulatorArm64
 
       - name: Build demo app
         run: ./gradlew :composeApp:assembleDebug
+
+  # Runs on every PR, unconditionally: an iOS scanner library whose iOS tests
+  # only run at release time has no signal where it matters most. Scoped to the
+  # one task that genuinely requires macOS so the extra runner cost stays small.
+  test-ios:
+    runs-on: macos-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+
+      - name: Cache Kotlin/Native toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.konan
+          key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: konan-${{ runner.os }}-
+
+      - name: Unit tests (iOS simulator)
+        run: ./gradlew :scanner:iosSimulatorArm64Test
