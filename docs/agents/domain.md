@@ -2,7 +2,7 @@
 
 How the engineering skills should consume this repo's domain documentation when exploring the codebase.
 
-**Layout: single-context.** One `CONTEXT.md` and one `docs/adr/` directory, both at the repo root, covering the whole project (`scanner/`, `composeApp/`, `iosApp/`).
+**Layout: single-context.** One `CONTEXT.md` and one `docs/adr/` directory, both at the repo root, covering the whole project (`scanner/`, `composeApp/`, `androidApp/`, `iosApp/`).
 
 ## Before exploring, read these
 
@@ -22,7 +22,8 @@ If either of these doesn't exist, **proceed silently**. Don't flag their absence
 │   │   └── 0002-mlkit-on-android-vision-on-ios.md
 │   └── agents/
 ├── scanner/
-└── composeApp/
+├── composeApp/
+└── androidApp/
 ```
 
 If this repo ever splits into genuinely separate bounded contexts, promote the root file to a `CONTEXT-MAP.md` pointing at one `CONTEXT.md` per context, and add context-scoped `docs/adr/` directories alongside them.

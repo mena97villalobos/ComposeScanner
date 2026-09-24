@@ -1,11 +1,12 @@
 # ComposeScanner
 
-A Kotlin Multiplatform barcode and QR code scanner for Android and iOS, built on Compose
-Multiplatform. One `@Composable` gives you a live viewfinder, on-device decoding, and camera
-permission handling on both platforms.
+A Kotlin Multiplatform barcode and QR code scanner and generator for Android and iOS, built on
+Compose Multiplatform. One `@Composable` gives you a live viewfinder, on-device decoding, and
+camera permission handling on both platforms. Another draws any of the 13 supported formats, and
+the same symbol can be exported as SVG or PNG.
 
 The library module is `scanner`, published as `com.mena97villalobos:scanner` and as the
-`scannerKit` XCFramework on iOS. `composeApp` and `iosApp` are the demo application.
+`scannerKit` XCFramework on iOS. `composeApp`, `androidApp` and `iosApp` are the demo application.
 
 ## What it does
 
@@ -26,6 +27,17 @@ transmits no image data.
 `CameraPreview` is also available: the same viewfinder with no scanning, no overlay, and an
 optional fixed `width`/`height`.
 
+**Generation.** `BarcodeImage` draws a barcode in any format the scanner reads: QR Code, Data
+Matrix, Aztec, PDF417, EAN-13, EAN-8, UPC-A, UPC-E, Code 128, Code 39, Code 93, Codabar and ITF.
+`encodeBarcode` gives you the symbol as a `BarcodeMatrix`, and `toSvg()` and `toPng()` export it;
+Swift can call all three. Generation is pure Kotlin, ported from the ZXing encoders, so Android
+and iOS produce the same symbol, module for module. It never throws: input that cannot be encoded,
+such as a wrong EAN check digit, comes back as a typed error, and `BarcodeImage` shows your own
+content in its place. Text in the 2-D formats is UTF-8, marked with an ECI designator when it is
+not plain ASCII. Generation needs no camera, so it also works on emulators and simulators. It is
+new in the next major release (see `[Unreleased]` in [CHANGELOG.md](CHANGELOG.md)); 2.0.0 does
+not include it.
+
 <!-- TODO(screenshot): add a capture of the viewfinder with two overlapping tooltips resolved,
      e.g. docs/images/scanner-tooltips.png, and reference it here. -->
 
@@ -33,19 +45,21 @@ optional fixed `width`/`height`.
 
 | Platform | Requirements | Camera | Decoding |
 |---|---|---|---|
-| Android | `minSdk` 24, compiled against SDK 36 | CameraX `androidx.camera:*:1.5.1` | ML Kit `com.google.mlkit:barcode-scanning:17.3.0` |
+| Android | `minSdk` 24, compiled against SDK 37 | CameraX `androidx.camera:*:1.6.2` | ML Kit `com.google.mlkit:barcode-scanning:17.3.0` |
 | iOS | `iosArm64`, `iosSimulatorArm64` | AVFoundation `AVCaptureSession` | `AVCaptureMetadataOutput`, plus Vision for Codabar |
 
-Built with Kotlin 2.3.21 and Compose Multiplatform 1.11.1. The Gradle build sets no explicit iOS
-deployment target, so the produced `scannerKit.framework` declares the Kotlin/Native default of
-**iOS 14.0**; Codabar additionally needs iOS 15, where `VNBarcodeSymbologyCodabar` was introduced.
+Built with Kotlin 2.4.20 and Compose Multiplatform 1.12.1. Kotlin 2.4 raised the Kotlin/Native
+default deployment target to iOS 15.0; the build pins it back so the produced `scannerKit.framework`
+keeps declaring **iOS 14.0**. Codabar additionally needs iOS 15, where `VNBarcodeSymbologyCodabar`
+was introduced.
 The bundled demo Xcode project targets iOS 18.2, so 14.x/15.x are the declared floor rather than a
 tested configuration.
 
 **Cameras and simulators.** The iOS Simulator has no camera: the scanner reports
 `CameraUnavailableReason.NO_CAMERA` and renders `cameraUnavailableContent` instead of a
 viewfinder. Android emulators can emulate a camera, but pointing one at a real barcode is not
-practical — verifying scanning behaviour needs a physical device on both platforms.
+practical — verifying scanning behaviour needs a physical device on both platforms. Barcode
+generation needs no camera and works the same on emulators and simulators.
 
 ## Installation
 
@@ -182,6 +196,33 @@ Each `BarcodeResult` carries `rawValue`, `format`, and `bounds` — a `BarcodeRe
 barcode's centre normalised to `[0, 1]` in preview space, or `null` when the platform reported no
 bounding information.
 
+Generating a barcode:
+
+```kotlin
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.mena97villalobos.scanner.BarcodeFormat
+import com.mena97villalobos.scanner.BarcodeImage
+import com.mena97villalobos.scanner.encodeBarcode
+import com.mena97villalobos.scanner.toPng
+
+BarcodeImage(
+    "https://github.com/mena97villalobos/ComposeScanner",
+    BarcodeFormat.QR_CODE,
+    contentDescription = "QR code linking to the repository",
+    modifier = Modifier.size(240.dp),
+)
+
+// Without Compose: validate, then export. The check digit 7 is computed.
+val png: ByteArray? = encodeBarcode("590123412345", BarcodeFormat.EAN_13).getOrNull()?.toPng()
+```
+
+`BarcodeImage` also takes `options` (QR error-correction level, Data Matrix shape, PDF417
+columns, Code 39 Full ASCII and more), a `style`, an `onEncodingFailed` callback and an
+`encodingFailedContent` slot. The per-format input rules, the Swift API and guidance on making
+codes that scan reliably are in the [library README](scanner/README.md#generating-barcodes).
+
 ## Permissions
 
 **Android.** The library's manifest declares `android.permission.CAMERA` and the manifest merger
@@ -199,24 +240,25 @@ re-checked whenever the app becomes active.
 
 ## Supported formats
 
-| Format | Android | iOS |
-|---|---|---|
-| `EAN_13` | ML Kit | AVFoundation |
-| `EAN_8` | ML Kit | AVFoundation |
-| `UPC_A` | ML Kit | AVFoundation ¹ |
-| `UPC_E` | ML Kit | AVFoundation |
-| `CODE_128` | ML Kit | AVFoundation |
-| `CODE_39` | ML Kit | AVFoundation |
-| `CODE_93` | ML Kit | AVFoundation |
-| `CODABAR` | ML Kit | Vision ² |
-| `ITF` | ML Kit | AVFoundation ³ |
-| `PDF_417` | ML Kit | AVFoundation |
-| `QR_CODE` | ML Kit | AVFoundation |
-| `DATA_MATRIX` | ML Kit | AVFoundation |
-| `AZTEC` | ML Kit | AVFoundation |
+| Format | Scan: Android | Scan: iOS | Generate |
+|---|---|---|---|
+| `EAN_13` | ML Kit | AVFoundation | yes |
+| `EAN_8` | ML Kit | AVFoundation | yes |
+| `UPC_A` | ML Kit | AVFoundation ¹ | yes |
+| `UPC_E` | ML Kit | AVFoundation | yes |
+| `CODE_128` | ML Kit | AVFoundation | yes |
+| `CODE_39` | ML Kit | AVFoundation | yes |
+| `CODE_93` | ML Kit | AVFoundation | yes |
+| `CODABAR` | ML Kit | Vision ² | yes |
+| `ITF` | ML Kit | AVFoundation ³ | yes |
+| `PDF_417` | ML Kit | AVFoundation | yes |
+| `QR_CODE` | ML Kit | AVFoundation | yes |
+| `DATA_MATRIX` | ML Kit | AVFoundation | yes |
+| `AZTEC` | ML Kit | AVFoundation | yes |
 
 `BarcodeFormat.UNKNOWN` is returned when a platform reports a symbology the library does not map;
-it is never a valid filter value.
+it is never a valid filter value and cannot be generated. Generation is the same Kotlin code on
+both platforms, so its column does not differ between Android and iOS.
 
 1. **iOS UPC-A.** AVFoundation has no UPC-A metadata type — it reports UPC-A as a 13-digit EAN-13
    with a leading zero. The library recovers it: if you requested `UPC_A` and did **not** request
@@ -243,6 +285,12 @@ it is never a valid filter value.
   Central, no Swift Package Manager, no CocoaPods.
 - No consumer ProGuard/R8 rules file is shipped; ML Kit and CameraX supply their own.
 - Android and iOS only. There are no desktop, web, or JVM targets.
+- Swift can call the generator (`encodeBarcode`, `toPng`, `toSvg`) but not the scanner or any
+  other `@Composable` function; host those from Kotlin.
+- The generator has no QR Kanji mode, no GS1/FNC1, no EAN/UPC add-ons, no human-readable text
+  under the bars, no ITF bearer bars, and no DMRE or MicroPDF417.
+- Generation ships in the same artifact as the scanner, so an Android app that only generates
+  barcodes still merges the `CAMERA` permission and depends on ML Kit and CameraX.
 
 ## What's new in 1.1.0
 
@@ -270,6 +318,7 @@ See the [CHANGELOG](CHANGELOG.md) for the complete list.
 | API reference (Dokka, deployed on each release) | <https://mena97villalobos.github.io/ComposeScanner/> |
 | Integration guide, platform notes, troubleshooting | [Wiki](https://github.com/mena97villalobos/ComposeScanner/wiki) |
 | Library module reference | [scanner/README.md](scanner/README.md) |
+| Why generation is a Kotlin port of ZXing | [docs/adr/0001-pure-kotlin-barcode-generation.md](docs/adr/0001-pure-kotlin-barcode-generation.md) |
 | Release history | [CHANGELOG.md](CHANGELOG.md) |
 | Release process | [.github/RELEASING.md](.github/RELEASING.md) |
 
@@ -277,13 +326,15 @@ See the [CHANGELOG](CHANGELOG.md) for the complete list.
 
 ```shell
 ./gradlew :scanner:build                  # build and test the library
-./gradlew :composeApp:assembleDebug       # build the Android demo app
+./gradlew :androidApp:assembleDebug       # build the Android demo app
 ./gradlew :scanner:iosSimulatorArm64Test  # iOS unit tests (macOS on Apple silicon)
 ```
 
 Tests live in `scanner/src/commonTest` (shared), `scanner/src/androidHostTest` (JVM-hosted
 Android), and `scanner/src/iosTest` (iOS). An `androidDeviceTest` source set is configured for
-instrumented tests but currently holds none.
+instrumented tests but currently holds none. The generator's tests decode every symbol with ZXing
+on the JVM and with Apple Vision on iOS; the Vision tests need a booted simulator, passed as
+`-Pscanner.iosSimulator=<UDID>` (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 
 For the iOS demo, open `iosApp/iosApp.xcodeproj` in Xcode, set your signing team in
 `iosApp/Configuration/Config.xcconfig`, and run on a physical device — the Simulator has no
@@ -308,3 +359,9 @@ not open source**. Applications shipping the Android artifact inherit the
 project's Apache-2.0 licence, and are expected to surface the Play Services open-source notices
 in-app. The iOS implementation uses neither. See [NOTICE](NOTICE) for the full third-party
 breakdown.
+
+The barcode generator contains code ported from [ZXing](https://github.com/zxing/zxing)
+(Apache-2.0), whose Data Matrix and PDF417 encoders derive from Barcode4J. It is compiled into
+every published artifact, including the XCFramework; `NOTICE` section 4 carries the required
+notices. ZXing itself is used only by the tests and is not distributed. QR Code is a registered
+trademark of DENSO WAVE INCORPORATED.

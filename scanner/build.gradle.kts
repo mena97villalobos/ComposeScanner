@@ -23,14 +23,28 @@ kotlin {
     // Target declarations - add or remove as needed below. These define
     // which platforms this KMP module supports.
     // See: https://kotlinlang.org/docs/multiplatform-discover-project.html#targets
-    androidLibrary {
+    // `android { }` is the AGP 9 name of this block; `androidLibrary { }` is deprecated.
+    // The target is still called "android", so the source sets (androidMain,
+    // androidHostTest, androidDeviceTest), the testAndroidHostTest task and the
+    // scanner-android publication keep their names.
+    android {
         namespace = "com.mena97villalobos.scanner"
-        compileSdk = 36
-        minSdk = 24
+        compileSdk = libs.versions.android.compileSdk.get().toInt()
+        minSdk = libs.versions.android.minSdk.get().toInt()
+
+        // Pinned so the published bytecode does not depend on the JDK running the
+        // build. Unset, AGP 9's KMP library plugin derives jvmTarget from the Java
+        // toolchain (Java 17 bytecode when built on JDK 17); AGP 8 defaulted to 1.8.
+        // 11 matches composeApp and androidApp.
+        compilerOptions {
+            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11)
+        }
 
         withHostTestBuilder {
         }
 
+        // Keep the builder form: withDeviceTest { } defaults sourceSetTreeName to null,
+        // which would drop commonTest from the device tests.
         withDeviceTestBuilder {
             sourceSetTreeName = "test"
         }.configure {
@@ -62,6 +76,27 @@ kotlin {
         binaries.framework {
             baseName = xcfName
             xcf.add(this)
+        }
+    }
+
+    // Kotlin 2.4 raised the default iOS deployment target of native binaries from 14.0
+    // to 15.0. Pin scannerKit to 14.0 so the published framework keeps the floor it has
+    // always declared. This is the override JetBrains documents for keeping an older
+    // minimum (kotlinlang.org/docs/whatsnew24.html, "Changes to Apple target support");
+    // KGP has no DSL property for it. Everything statically linked supports 14.0:
+    // Compose Multiplatform 1.12.1 lists iOS 14 as its minimum, and in the
+    // skiko 0.150.1 / ui-uikit 1.12.1 device klibs every native object is built for
+    // minos 14.0 or lower (checked with `otool -l`). Two caveats: the simulator slice
+    // of skiko's ICU data object (icudtl_dat.o) is minos 18.5, so linking the
+    // simulator framework prints an ld warning, as it did with skiko 0.144.6; and
+    // Kotlin/Native 2.4.20's own runtime bitcode targets iOS 15.0, so iOS 14 is a
+    // declared floor that has not been tested on a device. Codabar still needs
+    // iOS 15 at runtime, which is documented in the README rather than enforced here.
+    // This pin covers scannerKit only: a KMP app linking the klibs into its own
+    // framework gets its own Kotlin's default unless it sets the same flag.
+    targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>().configureEach {
+        binaries.configureEach {
+            freeCompilerArgs += "-Xoverride-konan-properties=minVersion.ios=14.0"
         }
     }
 
@@ -108,6 +143,14 @@ kotlin {
             }
         }
 
+        // The barcode generator's test-only oracle and parity reference. ZXing never reaches a
+        // main source set or a published POM (CI's "ZXing stays test-only" step checks this).
+        getByName("androidHostTest") {
+            dependencies {
+                implementation(libs.zxing.core)
+            }
+        }
+
         getByName("androidDeviceTest") {
             dependencies {
                 implementation(libs.androidx.core)
@@ -125,8 +168,47 @@ kotlin {
                 // KMP dependencies declared in commonMain.
             }
         }
+
+        iosTest {
+            dependencies {
+                // runComposeUiTest for BarcodeImage. Test-only.
+                implementation(libs.compose.uiTest)
+            }
+        }
     }
 
+}
+
+// Apple Vision, the independent oracle of the barcode generator's iOS tests, returns an empty result
+// with no error under `simctl spawn --standalone`, which is KGP's default for simulator tests
+// (KotlinNativeSimulatorTest.standalone has the convention `true`). Pass
+// -Pscanner.iosSimulator=<UDID or name of a BOOTED simulator> to run the tests on that device instead
+// and make the Vision oracle mandatory. Without the property the Vision tests log and pass.
+// simctl forwards SIMCTL_CHILD_<NAME> to the test process as <NAME>.
+val iosTestSimulator = providers.gradleProperty("scanner.iosSimulator")
+if (iosTestSimulator.isPresent) {
+    // A booted simulator starts the test binary through its own launchd, which macOS does not let
+    // read TCC-protected folders (Desktop, Documents, Downloads): with the checkout in one of them,
+    // `simctl spawn` hangs forever in open() of the binary. Run a copy of the binary directory
+    // (test.kexe, its dSYM and compose-resources) from the system temp dir instead, one directory
+    // per checkout so parallel checkouts do not collide.
+    val stagedIosTestDir = File(
+        System.getProperty("java.io.tmpdir"),
+        "scannerKit-iosSimulatorArm64Test-" + rootDir.absolutePath.hashCode().toUInt().toString(16),
+    )
+    val stageIosTestBinary = tasks.register<Sync>("stageIosSimulatorArm64TestBinary") {
+        description = "Copies the iOS simulator test binary out of the checkout for a booted-simulator run."
+        dependsOn("linkDebugTestIosSimulatorArm64", "assembleIosSimulatorArm64TestResources")
+        from(layout.buildDirectory.dir("bin/iosSimulatorArm64/debugTest"))
+        into(stagedIosTestDir)
+    }
+    tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimulatorTest>().configureEach {
+        standalone.set(false)
+        device.set(iosTestSimulator)
+        environment("SIMCTL_CHILD_SCANNER_REQUIRE_VISION", "1")
+        dependsOn(stageIosTestBinary)
+        executable(stageIosTestBinary.map { File(it.destinationDir, "test.kexe") })
+    }
 }
 
 // Dokka 2.x DSL. The task-configuration form used with Dokka 1.9 is gone: docs are
@@ -160,7 +242,10 @@ dokka {
 //
 // Dokka 2.x is configuration-cache compatible, so unlike 1.9.x no publish or docs task
 // needs --no-configuration-cache any more.
-val javadocJar by tasks.registering(Jar::class) {
+//
+// tasks.register rather than `by tasks.registering`: Gradle 9.6 deprecated Kotlin DSL
+// delegated properties, and removes them in Gradle 10.
+val javadocJar = tasks.register<Jar>("javadocJar") {
     group = "documentation"
     description = "Packages the Dokka HTML output as the -javadoc publication artifact."
     archiveClassifier.set("javadoc")
@@ -181,8 +266,8 @@ publishing {
         pom {
             name.set("scannerKit")
             description.set(
-                "Kotlin Multiplatform barcode and QR code scanner for Android and iOS, " +
-                    "built on Compose Multiplatform."
+                "Kotlin Multiplatform barcode and QR code scanner and generator for Android " +
+                    "and iOS, built on Compose Multiplatform."
             )
             url.set("https://github.com/mena97villalobos/ComposeScanner")
             inceptionYear.set("2025")

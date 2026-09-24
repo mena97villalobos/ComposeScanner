@@ -26,7 +26,7 @@ verification for a camera library.
 - [ ] No new public API without KDoc — every `public`/`internal expect` declaration documents `@param`, `@property`, `@return` as applicable
 - [ ] Platform-specific dependencies stay in `androidMain`/`iosMain`, never `commonMain`
 - [ ] Platform quirks and workarounds are explained in a comment where a future contributor will find them
-- [ ] `./gradlew :scanner:build` and `./gradlew :composeApp:assembleDebug` both pass locally
+- [ ] `./gradlew :scanner:build` and `./gradlew :androidApp:assembleDebug` both pass locally
 - [ ] Uses no Android API below **minSdk 24**
 
 ## Breaking changes

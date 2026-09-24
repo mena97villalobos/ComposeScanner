@@ -229,7 +229,7 @@ scanner out — it is not a shippable artifact, it cannot upgrade a Play-signed
 install, and it should never be distributed as a product. The `-debug` suffix in
 the filename exists to make that impossible to miss. If a properly signed demo
 build is ever wanted, add a keystore secret and a `signingConfigs` block to
-`composeApp/build.gradle.kts` first.
+`androidApp/build.gradle.kts` first.
 
 ---
 

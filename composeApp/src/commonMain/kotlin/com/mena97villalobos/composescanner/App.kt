@@ -1,61 +1,78 @@
 package com.mena97villalobos.composescanner
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import com.mena97villalobos.scanner.BarcodeResult
+import com.mena97villalobos.scanner.BarcodeImage
 import com.mena97villalobos.scanner.BarcodeScanner
 
+/** The demo's top-level tabs, in display order. */
+internal enum class DemoTab(val title: String) {
+    Scan("Scan"),
+    Generate("Generate"),
+}
+
+/**
+ * The demo app shared by Android and iOS: a **Scan** tab that exercises [BarcodeScanner] and a
+ * **Generate** tab that exercises [BarcodeImage] and `encodeBarcode`.
+ *
+ * Only the selected tab is composed, so leaving the Scan tab releases the camera. The Generate
+ * tab's state lives here, which keeps it across tab switches and lets "Show as barcode" on a scan
+ * result fill it in.
+ */
 @Composable
 fun App() {
-    var scannedResult by remember { mutableStateOf<BarcodeResult?>(null) }
-    var showScanner by remember { mutableStateOf(true) }
+    var selectedTab by rememberSaveable { mutableStateOf(DemoTab.Scan) }
+    val generator = rememberSaveable(saver = GeneratorState.Saver) { GeneratorState() }
 
     MaterialTheme {
-        if (showScanner) {
-            BarcodeScanner(
-                modifier = Modifier.fillMaxSize(),
-                onBarcodeSelected = { result ->
-                    scannedResult = result
-                    showScanner = false
+        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // The surface runs under the status bar (edge-to-edge on Android, ignoresSafeArea on
+                // iOS); the tabs themselves sit below the system bars and the notch.
+                Surface(color = MaterialTheme.colorScheme.surface) {
+                    PrimaryTabRow(
+                        selectedTabIndex = selectedTab.ordinal,
+                        modifier = Modifier.windowInsetsPadding(
+                            WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                        ),
+                        containerColor = MaterialTheme.colorScheme.surface,
+                    ) {
+                        DemoTab.entries.forEach { tab ->
+                            Tab(
+                                selected = tab == selectedTab,
+                                onClick = { selectedTab = tab },
+                                text = { Text(tab.title) },
+                            )
+                        }
+                    }
                 }
-            )
-        } else {
-            Column(
-                modifier = Modifier.fillMaxSize().padding(32.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                val result = scannedResult
-                if (result != null) {
-                    Text(
-                        text = result.format.name,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
+                val tabContent = Modifier.weight(1f).fillMaxWidth()
+                when (selectedTab) {
+                    DemoTab.Scan -> ScanScreen(
+                        onShowAsBarcode = { result ->
+                            generator.prefill(result.rawValue, result.format)
+                            selectedTab = DemoTab.Generate
+                        },
+                        modifier = tabContent,
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = result.rawValue,
-                        style = MaterialTheme.typography.headlineMedium
-                    )
-                }
-                Spacer(modifier = Modifier.height(32.dp))
-                Button(onClick = { showScanner = true; scannedResult = null }) {
-                    Text("Scan Again")
+                    DemoTab.Generate -> GenerateScreen(state = generator, modifier = tabContent)
                 }
             }
         }

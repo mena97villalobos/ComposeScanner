@@ -2,14 +2,15 @@
 
 ## Project Goal
 
-Build a **Kotlin Multiplatform scanner library** (barcode scanner, QR code scanner, and future scanning capabilities) inside the `scanner` module, targeting Android and iOS. The `composeApp` module is a demo app that exercises the library.
+Build a **Kotlin Multiplatform scanner library** (barcode scanner, QR code scanner, and future scanning capabilities) inside the `scanner` module, targeting Android and iOS. The `composeApp` and `androidApp` modules are a demo app that exercises the library.
 
 ## Module Map
 
 | Module | Purpose |
 |--------|---------|
 | `scanner/` | The KMP library — primary deliverable. All scanner logic lives here. |
-| `composeApp/` | Demo Android + iOS app. Shows library usage; not the library itself. |
+| `composeApp/` | Demo app UI shared by Android and iOS (`App()`), a KMP library that also builds the iOS `ComposeApp` framework. Shows library usage; not the library itself. |
+| `androidApp/` | Android entry point of the demo (`MainActivity`, manifest, launcher icons). AGP 9 does not allow an Android application and KMP in one module. |
 | `iosApp/` | Xcode wrapper for the iOS demo app. |
 
 ### Source Set Layout (scanner module)
@@ -17,7 +18,7 @@ Build a **Kotlin Multiplatform scanner library** (barcode scanner, QR code scann
 ```
 scanner/src/
   commonMain/   — public API, expect declarations, platform-agnostic logic
-  androidMain/  — Android actual implementations (CameraX, ML Kit, ZXing, etc.)
+  androidMain/  — Android actual implementations (CameraX, ML Kit, etc.)
   iosMain/      — iOS actual implementations (AVFoundation, Vision framework)
   commonTest/   — shared unit tests
   androidHostTest/   — JVM-hosted Android unit tests
@@ -36,6 +37,11 @@ scanner/src/
 5. Cover it with tests. Put platform-agnostic logic in `commonTest/`; put platform mapping
    logic in `androidHostTest/` or `iosTest/`. Make helpers `internal`, never `private`, when they
    need to be reachable from a test source set.
+
+Barcode **generation** is the exception to steps 1–3: it is pure Kotlin in `commonMain`
+(`encodeBarcode`, `BarcodeImage` and the ZXing-derived encoders under `encoding/`), with no
+`expect`/`actual` and no platform code. ZXing is a test-only oracle in `androidHostTest`; Apple Vision
+is the oracle in `iosTest`. See `docs/adr/0001-pure-kotlin-barcode-generation.md`.
 
 ### Rules
 
@@ -69,7 +75,7 @@ Every addition or change to the `scanner` module **must** include documentation:
 ./gradlew :scanner:build                  # build + lint + test the library (all targets)
 ./gradlew :scanner:testAndroidHostTest    # common + Android host unit tests
 ./gradlew :scanner:iosSimulatorArm64Test  # iOS unit tests (requires macOS)
-./gradlew :composeApp:assembleDebug       # build the demo app
+./gradlew :androidApp:assembleDebug       # build the Android demo app
 ```
 
 The camera does not work in the Android emulator or the iOS Simulator — verifying any scanning

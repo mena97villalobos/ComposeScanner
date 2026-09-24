@@ -1,7 +1,7 @@
 # Contributing to ComposeScanner
 
 Thanks for taking the time to contribute. ComposeScanner is a Kotlin Multiplatform
-barcode/QR scanning library for Android and iOS, published as `scannerKit`.
+barcode/QR scanning and generation library for Android and iOS, published as `scannerKit`.
 
 This guide describes how the repository is laid out, how to build and test it, and
 what a reviewable pull request looks like.
@@ -29,6 +29,12 @@ You can still do a lot without a device — everything compiles, unit tests run,
 lint runs on CI with no hardware. But before you claim a camera bug is fixed, run
 it on hardware.
 
+**Barcode generation is the exception.** It needs no camera, so the demo's
+**Generate** tab works in the emulator and the Simulator, and the generator's tests
+decode every symbol with ZXing (on the JVM) and Apple Vision (on a booted iOS
+simulator). To check that a generated code really scans, show it on one device and
+scan it with the demo on a physical phone.
+
 Related: iOS builds run only on macOS with Xcode. Android builds run anywhere.
 
 ---
@@ -38,11 +44,12 @@ Related: iOS builds run only on macOS with Xcode. Android builds run anywhere.
 | Tool | Version | Needed for |
 |------|---------|------------|
 | JDK | **17** (Temurin recommended) | everything |
-| Android SDK | **compileSdk 36**, minSdk 24 | Android + library builds |
-| Gradle | **8.14.3** — use the bundled `./gradlew` wrapper, do not install Gradle | everything |
+| Android SDK | **compileSdk 37**, minSdk 24 | Android + library builds |
+| Gradle | **9.7.1** — use the bundled `./gradlew` wrapper, do not install Gradle | everything |
 | Xcode | recent stable, with an iOS SDK and Simulator runtime installed | iOS work only |
 
-Kotlin 2.3.20 and AGP 8.11.2 are resolved by the build; you do not install them.
+Kotlin 2.4.20 and AGP 9.4.1 are resolved by the build; you do not install them. Opening the
+project in Android Studio needs a version that supports AGP 9.4 (Quail 4 or newer).
 
 Point `JAVA_HOME` at a JDK 17 installation. Newer JDKs are not supported by this
 build and will fail in ways that look unrelated.
@@ -58,7 +65,8 @@ you open the project in Android Studio.
 ```
 ComposeScanner/
 ├── scanner/      ← THE LIBRARY. This is the deliverable.
-├── composeApp/   ← Demo app (Android + iOS). Exercises the library; not shipped.
+├── composeApp/   ← Demo app UI, shared by Android and iOS. Exercises the library; not shipped.
+├── androidApp/   ← Android entry point of the demo app (MainActivity, manifest, icons).
 └── iosApp/       ← Xcode wrapper project for the iOS demo app.
 ```
 
@@ -66,7 +74,12 @@ ComposeScanner/
   nowhere else. This module is what gets published.
 - **`composeApp/`** — the demo. It shows how a consumer uses the library. It must
   always build and run after a library change; if your change breaks the demo, the
-  change is not finished.
+  change is not finished. It is a Kotlin Multiplatform library holding the shared
+  `App()` composable and the iOS entry point, and it builds the `ComposeApp`
+  framework that `iosApp` embeds.
+- **`androidApp/`** — the Android application that hosts `App()`. It is separate
+  from `composeApp` because AGP 9 does not allow the Android application plugin and
+  the Kotlin Multiplatform plugin in the same module.
 - **`iosApp/`** — the Xcode project that hosts the iOS demo. Open
   `iosApp/iosApp.xcodeproj` to run on an iPhone.
 
@@ -100,6 +113,13 @@ interface is leaking implementation detail — narrow the API instead.
 Keep the common interface **minimal**. Every symbol added to `commonMain` is public
 surface area on two platforms forever.
 
+**Barcode generation does not use `expect`/`actual`.** It is pure Kotlin in
+`commonMain` (the internal package `com.mena97villalobos.scanner.encoding`), ported
+from the ZXing encoders, so both platforms run the same code and produce the same
+symbol. Keep it that way: no platform code, no `java.*`, and no runtime dependency.
+See [Working on the barcode generator](#working-on-the-barcode-generator) and
+[docs/adr/0001-pure-kotlin-barcode-generation.md](docs/adr/0001-pure-kotlin-barcode-generation.md).
+
 All public scanner types and functions live in package
 `com.mena97villalobos.scanner`.
 
@@ -114,7 +134,7 @@ Run these from the repository root.
 
 ```shell
 ./gradlew :scanner:build              # build + test the library
-./gradlew :composeApp:assembleDebug   # build the demo app (Android)
+./gradlew :androidApp:assembleDebug   # build the demo app (Android)
 ./gradlew :scanner:iosSimulatorArm64Test   # run iOS unit tests (macOS + Apple silicon)
 ```
 
@@ -132,8 +152,7 @@ in `commonMain`/`iosMain` on any machine:
 
 ```shell
 ./gradlew :scanner:compileKotlinIosArm64 \
-          :scanner:compileKotlinIosSimulatorArm64 \
-          :scanner:compileKotlinIosX64
+          :scanner:compileKotlinIosSimulatorArm64
 ```
 
 ### What CI runs on your PR
@@ -142,23 +161,71 @@ in `commonMain`/`iosMain` on any machine:
 
 1. `./gradlew :scanner:lint`
 2. `./gradlew :scanner:testAndroidHostTest` (this is where the shared `commonTest`
-   suite actually executes)
-3. `./gradlew :scanner:compileKotlinIosArm64 :scanner:compileKotlinIosSimulatorArm64 :scanner:compileKotlinIosX64 :scanner:compileTestKotlinIosSimulatorArm64`
-4. `./gradlew :composeApp:assembleDebug`
+   suite actually executes, along with the generator's ZXing tests)
+3. **ZXing stays test-only:** `./gradlew :scanner:generatePomFileForAndroidPublication :scanner:generateMetadataFileForAndroidPublication`,
+   then the step fails if `com.google.zxing` appears in
+   `scanner/build/publications/android/pom-default.xml` or `module.json`. ZXing is
+   only the generator's test oracle and must never reach consumers.
+4. `./gradlew :scanner:compileKotlinIosArm64 :scanner:compileKotlinIosSimulatorArm64 :scanner:compileTestKotlinIosSimulatorArm64`
+5. `./gradlew :androidApp:assembleDebug`
 
-…and a macOS `test-ios` job that runs `./gradlew :scanner:iosSimulatorArm64Test`,
-because linking and running the iOS tests needs an Apple toolchain.
+…and a macOS `test-ios` job, because linking and running the iOS tests needs an
+Apple toolchain. It:
+
+1. **boots an iOS simulator** (the first iPhone on the newest iOS runtime), and
+2. runs `./gradlew :scanner:iosSimulatorArm64Test -Pscanner.iosSimulator=<its UDID>`,
+   so the Apple Vision round-trip tests of the generator run for real and fail the
+   build when Vision cannot decode a symbol.
+
+`.github/workflows/main.yml` runs the same checks on every push to `main`, and the
+release workflow boots a simulator for its iOS tests too.
 
 Run those locally before you push and CI will rarely surprise you. Note that CI
 cannot exercise a real camera or run instrumented tests — the burden of verifying
 real camera behaviour is on you and the reviewer.
+
+### Running the Vision oracle locally
+
+The generator's iOS tests decode every symbol with Apple Vision. **Vision returns no
+results in KGP's default simulator mode** (`simctl spawn --standalone`), so without
+extra setup those tests only log and pass. The probe test prints:
+
+```
+Vision oracle unavailable (standalone simulator); Vision round-trip tests are no-ops
+```
+
+To run them for real, boot a simulator and pass it to the build:
+
+```shell
+xcrun simctl list devices available                  # pick an iPhone and copy its UDID
+xcrun simctl boot <UDID>
+xcrun simctl bootstatus <UDID> -b                    # waits until it has finished booting
+./gradlew :scanner:iosSimulatorArm64Test -Pscanner.iosSimulator=<UDID>
+```
+
+- `-Pscanner.iosSimulator` takes the UDID or the name of a simulator that is
+  **already booted**. It runs the tests on that device instead of a standalone
+  process and makes the Vision tests mandatory: a symbol Vision cannot decode fails
+  the build, as in CI.
+- **The test binary is copied to the system temp directory first.** A booted
+  simulator starts the test through its own `launchd`, which macOS does not allow to
+  read the TCC-protected folders (Desktop, Documents, Downloads). With the checkout
+  in one of them, the run would hang forever opening the binary. The task
+  `stageIosSimulatorArm64TestBinary` therefore copies `test.kexe`, its dSYM and the
+  Compose resources to `$TMPDIR/scannerKit-iosSimulatorArm64Test-<hash>`, one folder
+  per checkout, and the tests run from there. It holds about 62 MB, is reused on the
+  next run, and can be deleted at any time.
+- The oracle uses Vision request revision 2 with the CPU as compute device, the
+  only combination that decodes all 13 formats on the simulator (revision 1 has no
+  Codabar; revisions 3 and 4 return nothing there).
+- Leave the simulator booted between runs; booting takes the longest.
 
 ### Running the demo on a physical device
 
 **Android**
 
 1. Enable Developer Options and USB debugging on the phone, and plug it in.
-2. `./gradlew :composeApp:installDebug` (or press Run in Android Studio with the
+2. `./gradlew :androidApp:installDebug` (or press Run in Android Studio with the
    device selected).
 3. Grant the camera permission when prompted. The library requests
    `android.permission.CAMERA` itself on first render.
@@ -208,6 +275,7 @@ If you change the supported-format matrix, update the table in both
 - iOS-specific logic (format mapping, UPC-A disambiguation) → `scanner/src/iosTest/`.
 - Anything needing a real Android device/camera → `scanner/src/androidDeviceTest/`
   (configured in the build, but no instrumented tests are checked in yet).
+- The barcode generator: see [its test layers](#working-on-the-barcode-generator).
 
 Bug fixes should come with a regression test whenever the bug is reachable without
 a camera. Much of this library's difficulty lives in geometry and lifecycle code —
@@ -219,6 +287,65 @@ manual verification in the PR: which device, which OS version, which barcode
 formats you scanned.
 
 ---
+
+## Working on the barcode generator
+
+The generator lives in `scanner/src/commonMain/kotlin/com/mena97villalobos/scanner/`:
+the public API (`BarcodeEncoding.kt`, `BarcodeEncodingError.kt`, `BarcodeMatrix.kt`,
+`BarcodeOptions.kt`, `FormatOptions.kt`, `BarcodeStyle.kt`, `BarcodeImage.kt`,
+`BarcodeDrawing.kt`, `BarcodeExport.kt`, `BarcodePng.kt`) and the internal package
+`encoding/`, with one directory per symbology family (`qrcode/`, `datamatrix/`,
+`aztec/`, `pdf417/`, `upcean/`, `linear/`) plus `common/`, `render/`, `raster/` and
+`png/`.
+
+**Porting rules.**
+
+- The encoders are ported from ZXing tag `zxing-3.5.4` (commit `f651b0a0`), plus the
+  Aztec reference-grid fix from master (`0cf4f20da5`). Port faithfully, so ZXing's
+  own tests keep working as known answers. Deviate only on purpose, with a named
+  test. All 14 current deviations (Data Matrix 144×144 interleave, Aztec grid, Code 128
+  without FNC escapes, 3:1 ratios, opt-in Code 39 Full ASCII, PDF417 limits, ECI
+  and others) are listed, with their tests, in the
+  [ADR](docs/adr/0001-pure-kotlin-barcode-generation.md#deliberate-deviations-from-zxing).
+  A new deviation adds a row there and a test.
+- No `java.*`, no platform code, no shared mutable state, and no `!!` on paths that
+  depend on the input. Codewords are `IntArray`s.
+- No floating point in an encoder except where ZXing's own algorithm needs it: the
+  Data Matrix look-ahead keeps ZXing's `Float` character counts, because rounding them
+  differently would change the codewords. Never use it to choose a symbol's size or
+  shape; PDF417's aspect-ratio choice, for example, is exact integer arithmetic.
+- Every encoder reports bad input by throwing the internal `EncodeFailure` with a
+  typed `BarcodeEncodingError` carrying its own format; `encodeBarcode` turns any
+  other exception into `Unexpected`. Error messages must never contain the payload.
+- **File headers.** A file ported from ZXing keeps the upstream copyright and Apache
+  header verbatim and adds a line of the form
+  `Modifications Copyright 2026 Bryan Mena: ported to Kotlin Multiplatform from zxing/zxing core/src/main/java/com/google/zxing/<path> at tag zxing-3.5.4 (f651b0a0). Changes: <one line>.`
+  Every other file under `encoding/` starts with
+  `// Original code: not derived from ZXing.` A test checks this, and `NOTICE`
+  section 4 depends on it.
+- Document derivations, packed tables and deviations with a one-line KDoc, as the
+  rest of the module does.
+
+**Test layers.** A change to an encoder should be covered on all four (`…` stands
+for `kotlin/com/mena97villalobos/scanner`):
+
+1. **Unit vectors and ported ZXing test cases** in `commonTest/…/encoding/<format>/`.
+2. **Golden matrices** in `commonTest/…/encoding/<format>/<Format>Goldens.kt`. Like
+   everything in `commonTest`, they run on the JVM **and** on the iOS simulator,
+   which is how the two platforms are kept identical. Generate them on the JVM
+   (the `<Format>GoldenDump` host test writes `build/goldens/<Format>Goldens.kt`),
+   and only after the encoder matches ZXing bit for bit.
+3. **ZXing parity and decoding** in `androidHostTest/…/encoding/<format>/`: bit-exact
+   comparison with ZXing's writers, and decoding with ZXing's readers, on seeded
+   random inputs. The helpers are in `androidHostTest/…/testing/ZxingOracle.kt`;
+   `com.google.zxing:core` is a dependency of this source set only.
+4. **Apple Vision decoding** in `iosTest/…/encoding/<format>/`, through
+   `iosTest/…/testing/VisionOracle.kt`. Start each test with
+   `if (!VisionOracle.availableOrSkip()) return`, and run them on a booted simulator
+   (see [Running the Vision oracle locally](#running-the-vision-oracle-locally)).
+
+Random inputs go through `withSeed(seed) { … }` in `commonTest/…/testing/`, which puts
+the seed in every failure message so a failure can be reproduced.
 
 ## Code style
 

@@ -1,3 +1,11 @@
+<!-- ComposeScanner project rule -->
+## Barcode generation
+
+Barcode generation (`encodeBarcode`, `BarcodeImage` and the internal `encoding/` package) is pure
+`commonMain` Kotlin (the symbology encoders are ported from ZXing; the rest is original code), with
+no `expect`/`actual` and no platform dependencies, and `com.google.zxing:core` is only a test oracle
+in `androidHostTest`.
+
 <!-- code-review-graph MCP tools -->
 ## MCP Tools: code-review-graph
 

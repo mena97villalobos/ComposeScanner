@@ -5,6 +5,183 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+Adds barcode and QR code generation, moves the build to Android Gradle Plugin 9 and updates
+every dependency to its newest stable release. The existing Kotlin API is unchanged: no public
+declaration was removed or renamed, and generation only adds new ones. The toolchain an app needs
+to consume the library goes up, though, so this is a major version.
+
+### Added
+
+- **Barcode and QR code generation** for all 13 formats the scanner reads: QR Code, Data
+  Matrix, Aztec, PDF417, EAN-13, EAN-8, UPC-A, UPC-E, Code 128, Code 39, Code 93, Codabar and
+  ITF. The encoders are a Kotlin port of ZXing 3.5.4 in `commonMain`, so the same input gives
+  the same symbol, module for module, on Android and iOS, and no runtime dependency is added.
+  Generation works on the Android emulator and the iOS Simulator, because no camera is
+  involved. See "Generating barcodes" in `scanner/README.md`.
+  - `encodeBarcode(contents, format)` and `encodeBarcode(bytes, format)`, each also with a
+    `BarcodeOptions` parameter, return a `BarcodeEncodingResult`: `Success(matrix)` or
+    `Failure(error)`. They never throw. `getOrNull()` and `getOrThrow()` unwrap the result;
+    `getOrThrow()` throws `BarcodeEncodingException`.
+  - `BarcodeEncodingError` says why nothing was encoded: `EmptyContents`, `UnsupportedFormat`,
+    `BinaryContentNotSupported`, `InvalidCharacter`, `InvalidLength`, `InvalidCheckDigit`,
+    `InvalidOption`, `ContentTooLong` or `Unexpected`. Its `message` never contains the payload.
+  - `BarcodeMatrix` is the immutable grid of modules, with its recommended `QuietZone` and
+    `encodedContents` (the text the symbol carries, including computed check digits).
+  - `BarcodeOptions` holds `characterSet` (`BarcodeCharacterSet`), `emitEci` and the per-format
+    options: `QrCodeOptions` (`QrErrorCorrection`, version bounds), `DataMatrixOptions`
+    (`DataMatrixShape`), `AztecOptions` (`AztecForm`, error-correction percentage, layers),
+    `Pdf417Options` (error-correction level, columns, compact, row height), `Code128Options`
+    (`Code128CodeSet`) and `Code39Options` (Full ASCII, mod-43 check character).
+  - Compose: `BarcodeImage(contents, format, contentDescription, …)`, with an
+    `onEncodingFailed` callback and an `encodingFailedContent` slot for input that cannot be
+    encoded; `BarcodeImage(matrix, …)` for a matrix encoded off the main thread;
+    `rememberBarcodePainter`; and `DrawScope.drawBarcode`. `BarcodeStyle` and `BarcodeScaling`
+    set colours, quiet zone and pixel snapping.
+  - Export: `BarcodeMatrix.toSvg()`, `BarcodeMatrix.toPng()` (pure common code, byte-identical on
+    every platform) and `BarcodeMatrix.toImageBitmap()`.
+  - Text in the 2-D formats is UTF-8 by default. An ECI designator is written only when the
+    bytes are not plain ASCII. ISO-8859-1 is available, and `emitEci = false` serves readers
+    that reject ECI.
+  - Swift can call `encodeBarcode`, read the `BarcodeMatrix` and export it with `toSvg()` and
+    `toPng()`. `drawBarcode` and `toImageBitmap` are Kotlin-only, and `AztecForm.AUTO` and
+    `Code128CodeSet.AUTO` are `.automatic` in Swift.
+  - Generation ships in the `scanner` artifact, so an Android app that only generates barcodes
+    still merges the `CAMERA` permission and depends on ML Kit and CameraX.
+- **Deliberate differences from ZXing 3.5.4**, each covered by a test:
+  - Data Matrix 144×144 uses the rotated error-correction interleave that decoders expect.
+    ZXing's own 144×144 symbols do not decode.
+  - Aztec symbols always have the complete reference grid (the fix from ZXing's master branch).
+  - Code 128 rejects characters above 127 instead of silently turning `ñ` into FNC1.
+  - Code 39 and Codabar use a 3:1 wide-to-narrow ratio (ZXing uses 2:1). Code 39 Full ASCII is
+    opt-in and applies to every character.
+  - PDF417 allows 3–90 rows and 1–30 columns, picks the error-correction level from the ISO
+    table, and builds the row height into the matrix. Symbols never exceed ISO's 928 codewords,
+    and compact symbols have the ISO width (ZXing pads them to the full width).
+  - Data Matrix encodes inputs on which ZXing's X12/EDIFACT look-ahead throws "Illegal
+    character", and reports a too-long Base 256 run as `ContentTooLong` instead of crashing.
+  - The 2-D formats write an ECI designator for non-ASCII text instead of replacing characters
+    outside Latin-1 with `?`.
+- The demo app has a **Generate** tab next to **Scan**. It covers every format and its options,
+  offers sample values, previews the symbol live, and shows its size as SVG and PNG. **Show as
+  barcode** on a scan result displays the scanned value as a barcode.
+- `NOTICE` section 4 lists the ZXing-derived source code, and reproduces the Barcode4J notice it
+  carries.
+- `docs/adr/0001-pure-kotlin-barcode-generation.md` records why generation is a Kotlin port rather
+  than platform APIs or another library.
+- CI:
+  - The Linux `check` job fails if `com.google.zxing` reaches the published Android POM or
+    Gradle module metadata. ZXing is only the tests' decoding oracle.
+  - The macOS `test-ios` job, and the release workflow's iOS tests, boot an iOS simulator and
+    run with `-Pscanner.iosSimulator`, so the Apple Vision round-trip tests are enforced rather
+    than skipped.
+
+### Changed: what apps using the library now need
+
+- **Android: `compileSdk` 37 or newer, and AGP 9.1.0 or newer (9.1.1+ recommended).** Before,
+  this was `compileSdk` 36 and AGP 8.9.1. The library's dependencies impose it, and so does
+  the AAR itself:
+  - Compose Multiplatform 1.12.1 resolves on Android to `androidx.compose.*` 1.12.1. Of
+    those, `ui-android`, `ui-graphics-android`, `ui-text-android`, `foundation-android`,
+    `foundation-layout-android`, `animation-android`, `animation-core-android` and
+    `runtime-saveable-android` carry the requirement. (`runtime-android`, `ui-unit-android`,
+    `ui-geometry-android` and `ui-util-android` declare only `minCompileSdk=34`.)
+  - `androidx.core:core` 1.19.1.
+  - `androidx.lifecycle:lifecycle-runtime-compose-android` 2.11.0.
+
+  Each of these declares `minCompileSdk=37` and `minAndroidGradlePluginVersion=9.1.0` in its
+  AAR metadata, and AGP fails the build below that. The `scanner-android` AAR itself now
+  declares `minCompileSdk=37`, because AGP 9 writes the library's own `compileSdk` there by
+  default (it used to write `1`). AGP 9.1.1 is the first release that officially supports
+  API 37. AGP 9.1 in turn needs Gradle 9.3.1 or newer and JDK 17.
+- **Android: Kotlin Gradle plugin 2.3.0 or newer.** The `scanner-android` classes carry
+  Kotlin 2.4 metadata, and a Kotlin compiler reads metadata at most one minor version ahead
+  of itself. Before, Kotlin 2.2 was enough. AGP 9's built-in Kotlin defaults to KGP 2.2.10
+  (a runtime dependency of AGP 9.1 through 9.4), which fails with "compiled with an
+  incompatible version of Kotlin". Put KGP 2.3.0 or newer on the build classpath, for
+  example `classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:<version>")` in the root
+  `buildscript { dependencies { } }`, as the AGP 9.0 release notes describe.
+- **iOS: Kotlin 2.4.20 or newer.** The iOS klibs are produced by Kotlin 2.4.20, and an older
+  Kotlin/Native compiler cannot read them. Before, this was 2.3.21.
+- **Compose Multiplatform 1.12.1 or newer.** `runtime`, `ui` and `foundation` 1.12.1 are
+  `api` dependencies.
+- **iOS deployment target.** The `scannerKit` XCFramework still declares
+  `MinimumOSVersion 14.0`: Kotlin 2.4 raised the Kotlin/Native default to iOS 15.0, and the
+  build pins the scanner's own binaries back to 14.0. That pin does not reach Gradle/KMP
+  consumers, who link the klibs into their own framework with their own Kotlin (2.4.20 or
+  newer, see above) and so get iOS 15.0 by default. To keep 14.0, add the flag JetBrains
+  documents to your native binaries:
+  `freeCompilerArgs += "-Xoverride-konan-properties=minVersion.ios=14.0"`.
+- **Published metadata.** Nothing here changes the Kotlin API, but a tool that inspects the
+  artifacts will see it:
+  - `scanner-android` classes are Java 11 bytecode. 2.0.0 shipped Java 8 bytecode.
+  - The Gradle module metadata of the Android variants now declares
+    `org.jetbrains.kotlin.platform.type=androidJvm` instead of `jvm`. This is the standard
+    Android value, which Android consumers request.
+  - The `scanner-android` POM names the platform artifacts (`runtime-android`, `ui-android`,
+    `foundation-android`, `lifecycle-runtime-compose-android`) rather than the root
+    coordinates, as the iOS POMs already did. Gradle consumers resolve through the module
+    metadata and are unaffected.
+- **Larger Android runtime classpath.** CameraX 1.6 adds new transitive runtime
+  dependencies: `camera-camera2-pipe`, `camera.viewfinder:viewfinder-core`, Dagger, Guava and,
+  through `camera-video` (pulled in by `camera-view`), `androidx.media3`. R8 shrinks what an
+  app does not use.
+
+### Changed
+
+- Android Gradle Plugin 8.11.2 -> 9.4.1, and Gradle 8.14.3 -> 9.7.1. The wrapper now pins
+  the distribution's SHA-256.
+- Kotlin 2.3.21 -> 2.4.20.
+- Compose Multiplatform 1.11.1 -> 1.12.1.
+- `compileSdk` 36 -> 37. The demo app's `targetSdk` goes from 36 to 37.
+- `androidx.lifecycle` (JetBrains) 2.10.0 -> 2.11.0, `androidx.core` 1.18.0 -> 1.19.1 and
+  CameraX 1.5.1 -> 1.6.2.
+- `androidx.test:runner` 1.5.2 -> 1.7.0 and `androidx.test:core` 1.5.0 -> 1.7.0. These are
+  used only by the `androidDeviceTest` source set.
+- Compose Material 3 1.10.0-alpha05 -> 1.12.0-alpha03. This is used by the demo app only;
+  the library still does not depend on Material 3.
+- Unchanged, because they were already the latest stable release: `activity-compose` 1.13.0,
+  `kotlinx-coroutines` 1.11.0, ML Kit barcode scanning 17.3.0, Dokka 2.2.0 and
+  `androidx.test.ext:junit` 1.3.0.
+- **The demo app is now two modules.** AGP 9 does not allow `com.android.application` and
+  `org.jetbrains.kotlin.multiplatform` in the same module.
+  - `composeApp` is now a Kotlin Multiplatform library (`com.android.kotlin.multiplatform.library`).
+    It holds the shared `App()` and still builds the `ComposeApp` iOS framework, so the Xcode
+    project is unchanged.
+  - The new `androidApp` module holds `MainActivity`, the manifest, the launcher icons and the
+    APK's version.
+
+  Build the Android demo with `./gradlew :androidApp:assembleDebug`. The APK is now
+  `androidApp/build/outputs/apk/debug/androidApp-debug.apk`.
+- Build script changes for AGP 9 and Gradle 9.6+:
+  - The scanner's `kotlin { androidLibrary { } }` block is now `android { }`. It reads
+    `compileSdk` and `minSdk` from the version catalog instead of hard-coding them, and pins
+    `jvmTarget` to 11. Without the pin, AGP 9 takes the bytecode level from the JDK that
+    runs the build.
+  - `javadocJar` is registered without a Kotlin DSL delegated property.
+  - The `android.useAndroidX` and `android.nonTransitiveRClass` flags are removed, because both
+    are AGP 9 defaults.
+  - Unused version-catalog entries are removed: the `com.android.library` plugin alias and
+    the `kotlin-testJunit`, `junit`, `androidx-espresso-core`, `androidx-appcompat` and
+    `compose-components-resources` library aliases, and the `junit`, `androidx-espresso`
+    and `androidx-appcompat` version keys only they used.
+  - `kotlin-stdlib` now takes the catalog's `kotlin` version, so the separate
+    `kotlinStdlib` key, which had to be kept equal by hand, is gone.
+- GitHub Actions: `setup-java` v6, `setup-android` v4.0.4 and `action-gh-release` v3.0.3.
+  `setup-android` v4.0.1 installed the SDK `tools` package by default, and Google no longer
+  serves that package.
+
+### Notes
+
+The only pre-release dependency is still Material 3, which only the demo app uses.
+1.12.0-alpha03 is the release that goes with Compose Multiplatform 1.12. 1.13.0-alpha01 was
+not taken, because it depends on Compose 1.13.0-alpha01.
+
+Dependabot is disabled for this repository and `.github/dependabot.yml` is gone; dependencies
+and GitHub Actions are updated by hand. Material 3 moves together with Compose Multiplatform,
+and the Gradle wrapper together with AGP.
+
 ## [2.0.0] - 2026-08-05
 
 Drops the `iosX64` (Intel simulator) target. The Kotlin API is unchanged — no public
@@ -128,6 +305,7 @@ Initial release.
 - API documentation, generated with Dokka and deployed to GitHub Pages.
 - CI for pull requests, and a release workflow publishing to GitHub Packages.
 
+[Unreleased]: https://github.com/mena97villalobos/ComposeScanner/compare/v2.0.0...HEAD
 [2.0.0]: https://github.com/mena97villalobos/ComposeScanner/compare/v1.1.0...v2.0.0
 [1.1.0]: https://github.com/mena97villalobos/ComposeScanner/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/mena97villalobos/ComposeScanner/compare/v1.0.0...v1.0.1

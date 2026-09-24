@@ -1,11 +1,13 @@
 # scannerKit
 
-A **Kotlin Multiplatform** barcode and QR-code scanning library for Android and iOS, built on top of Compose Multiplatform.
+A **Kotlin Multiplatform** library for Android and iOS, built on top of Compose Multiplatform, that **scans** barcodes and QR codes with the camera and **generates** them.
 
-| Platform | Camera stack | Barcode engine |
-|---|---|---|
-| Android | CameraX 1.5.1 | ML Kit Barcode Scanning 17.3.0 |
-| iOS | AVFoundation | `AVCaptureMetadataOutput` + Vision (Codabar only) |
+| Platform | Camera stack | Barcode engine (scanning) | Barcode generation |
+|---|---|---|---|
+| Android | CameraX 1.6.2 | ML Kit Barcode Scanning 17.3.0 | shared Kotlin code |
+| iOS | AVFoundation | `AVCaptureMetadataOutput` + Vision (Codabar only) | shared Kotlin code |
+
+Generation is pure Kotlin in `commonMain`, ported from the ZXing 3.5.4 encoders. Both platforms run the same code and produce the same symbol, module for module, and generation adds no runtime dependency.
 
 - **Maven coordinate:** `com.mena97villalobos:scanner:2.0.0` — published to **GitHub Packages**, which requires an access token even though the repository is public. See [Installation](#installation).
 - **iOS XCFramework:** `scannerKit`, attached to every GitHub Release as `scannerKit.xcframework.zip`.
@@ -26,6 +28,7 @@ A **Kotlin Multiplatform** barcode and QR-code scanning library for Android and 
   - [Consuming the XCFramework without Gradle](#consuming-the-xcframework-without-gradle)
   - [Building against the module in this repository](#building-against-the-module-in-this-repository)
 - [Quick start](#quick-start)
+- [Generating barcodes](#generating-barcodes)
 - [API reference](#api-reference)
   - [BarcodeScanner](#barcodescanner-composable)
   - [CameraPreview](#camerapreview-composable)
@@ -33,12 +36,20 @@ A **Kotlin Multiplatform** barcode and QR-code scanning library for Android and 
   - [BarcodeFormat](#barcodeformat)
   - [BarcodeRect](#barcoderect)
   - [CameraUnavailableReason](#cameraunavailablereason)
+  - [Generation API](#generation-api)
 - [Supported formats](#supported-formats)
+- [Input rules per format](#input-rules-per-format)
+- [Character sets and ECI](#character-sets-and-eci)
+- [Symbol sizes and quiet zones](#symbol-sizes-and-quiet-zones)
+- [Scan-reliability guidance](#scan-reliability-guidance)
+- [Showing a scanned barcode again](#showing-a-scanned-barcode-again)
+- [Using the generator from Swift](#using-the-generator-from-swift)
 - [Platform notes](#platform-notes)
 - [Emulators and simulators](#emulators-and-simulators)
 - [Third-party licensing and app size](#third-party-licensing-and-app-size)
 - [Privacy](#privacy)
 - [Limitations](#limitations)
+- [Upgrading to the next major](#upgrading-to-the-next-major)
 - [Upgrading to 2.0.0](#upgrading-to-200)
 - [Upgrading to 1.1.0](#upgrading-to-110)
 - [Architecture overview](#architecture-overview)
@@ -65,14 +76,17 @@ The camera keeps running after a selection — nothing pauses on its own. Remove
 | | Value | Why |
 |---|---|---|
 | Android `minSdk` | **24** (Android 7.0) | declared in `scanner/build.gradle.kts` |
-| Android `compileSdk` of the **consumer** | **36** or newer | not this AAR itself (`minCompileSdk=1`) but its AndroidX dependencies: `androidx.core:core:1.18.0` and `androidx.activity:activity-compose:1.13.0` both declare `minCompileSdk=36`, and AGP fails the build below it |
-| Android Gradle Plugin of the **consumer** | **8.9.1** or newer | `minAndroidGradlePluginVersion` of those same AndroidX artifacts |
-| iOS deployment target | **14.0** for the framework to link; **15.0** for Codabar | the published `scannerKit.framework` declares `MinimumOSVersion 14.0`; Codabar uses `VNBarcodeSymbologyCodabar`, which Apple added in iOS 15 |
-| Kotlin | **2.3.21** or newer | the klibs are produced by 2.3.21 and an older Kotlin/Native compiler cannot read them |
-| Compose Multiplatform | **1.11.1** or newer | `runtime`, `ui` and `foundation` 1.11.1 are exposed as `api` dependencies |
+| Android `compileSdk` of the **consumer** | **37** or newer | the AAR declares `minCompileSdk=37`, and so do these dependencies: the Compose 1.12.1 artifacts `androidx.compose.ui:ui-android`, `ui-graphics-android`, `ui-text-android`, `androidx.compose.foundation:foundation-android`, `foundation-layout-android`, `androidx.compose.animation:animation-android`, `animation-core-android` and `androidx.compose.runtime:runtime-saveable-android`, plus `androidx.core:core:1.19.1` and `androidx.lifecycle:lifecycle-runtime-compose-android:2.11.0`; AGP fails the build below it. (Compose's `runtime-android`, `ui-unit-android`, `ui-geometry-android` and `ui-util-android` declare only 34.) |
+| Android Gradle Plugin of the **consumer** | **9.1.0** or newer; **9.1.1** or newer recommended | `minAndroidGradlePluginVersion` of those same AndroidX artifacts is 9.1.0, but 9.1.1 is the first AGP that officially supports API level 37. AGP 9.1 needs Gradle 9.3.1 or newer |
+| iOS deployment target | **14.0** for the framework to link; **15.0** for Codabar scanning | the published `scannerKit.framework` declares `MinimumOSVersion 14.0` (pinned in the build; Kotlin 2.4's own default is 15.0); Codabar uses `VNBarcodeSymbologyCodabar`, which Apple added in iOS 15. The pin covers the XCFramework only: a Gradle/KMP app links the klibs with its own Kotlin 2.4.20+ and gets iOS 15.0 unless it adds `freeCompilerArgs += "-Xoverride-konan-properties=minVersion.ios=14.0"` to its native binaries |
+| Kotlin on **iOS** | **2.4.20** or newer | the klibs are produced by 2.4.20 and an older Kotlin/Native compiler cannot read them |
+| Kotlin on **Android** | Kotlin Gradle plugin **2.3.0** or newer | the classes carry Kotlin 2.4 metadata, and a Kotlin compiler reads metadata at most one minor version ahead. AGP 9's built-in Kotlin defaults to KGP 2.2.10, so put a newer KGP on the build classpath: `classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:<version>")` in the root `buildscript { dependencies { } }` |
+| Compose Multiplatform | **1.12.1** or newer | `runtime`, `ui` and `foundation` 1.12.1 are exposed as `api` dependencies |
 | JDK (to build the library) | **17** | see [CONTRIBUTING.md](../CONTRIBUTING.md) |
 
 The iOS demo app in this repository builds with a deployment target of 18.2, so 14.x/15.x are the framework's declared floor rather than a tested configuration. iOS targets published: `iosArm64` and `iosSimulatorArm64`. `iosX64` (the Intel simulator) was dropped in 2.0.0 — Compose Multiplatform 1.11 stopped publishing iosX64 artifacts, so the target can no longer be built. Apple silicon simulators use `iosSimulatorArm64`. There is no desktop, web, or plain-JVM target.
+
+**Generation has no extra requirements.** Drawing or exporting a barcode needs no camera, no permission and no `Info.plist` entry, and it works on every iOS version the framework supports: only Codabar *scanning* needs iOS 15.
 
 ---
 
@@ -150,7 +164,7 @@ dependencies {
 
 Both use the same coordinate. `com.mena97villalobos:scanner` is the root Kotlin Multiplatform module; Gradle Module Metadata resolves it to the platform module your target needs — `scanner-android`, `scanner-iosarm64` or `scanner-iossimulatorarm64`. Those names show up in dependency reports and in the GitHub Packages listing; depend on the root coordinate, not on them.
 
-The following are `api` dependencies and therefore land on your compile classpath: `org.jetbrains.compose.runtime:runtime`, `org.jetbrains.compose.ui:ui` and `org.jetbrains.compose.foundation:foundation` (1.11.1). `kotlinx-coroutines-core` 1.9.0 and the Kotlin stdlib are `implementation`/runtime dependencies.
+The following are `api` dependencies and therefore land on your compile classpath: `org.jetbrains.compose.runtime:runtime`, `org.jetbrains.compose.ui:ui` and `org.jetbrains.compose.foundation:foundation` (1.12.1). `kotlinx-coroutines-core` 1.11.0 and the Kotlin stdlib are `implementation`/runtime dependencies.
 
 Each release also dispatches a `library-released` event to [`mena97villalobos/ComposeLibsBom`](https://github.com/mena97villalobos/ComposeLibsBom); if you use that BOM, consult its own documentation for the platform coordinate.
 
@@ -221,13 +235,13 @@ struct ComposeView: UIViewControllerRepresentable {
 Every GitHub Release attaches `scannerKit.xcframework.zip`:
 
 1. Download it from <https://github.com/mena97villalobos/ComposeScanner/releases>.
-2. `unzip scannerKit.xcframework.zip` — you get `scannerKit.xcframework` (device arm64, simulator arm64, simulator x86_64).
+2. `unzip scannerKit.xcframework.zip` — you get `scannerKit.xcframework` (device arm64, simulator arm64).
 3. Drag `scannerKit.xcframework` into your Xcode target, or add it under **Target → General → Frameworks, Libraries, and Embedded Content**.
 4. Set it to **Embed & Sign**.
 
 There is **no Swift Package Manager manifest and no CocoaPods podspec** in this repository, so there is no `.package(url:)` or `pod` line to copy — manual embedding is the only non-Gradle path.
 
-Note what this framework is good for: the public API consists of `@Composable` functions, which Swift cannot call. The XCFramework is useful when Kotlin code of yours drives the UI (a KMP shared module, a `ComposeUIViewController`), not as a Swift-callable scanner SDK.
+Note what this framework is good for. The scanner API consists of `@Composable` functions, which Swift cannot call, so for scanning the XCFramework is useful when Kotlin code of yours drives the UI (a KMP shared module, a `ComposeUIViewController`), not as a Swift-callable scanner SDK. The barcode **generator** is different: Swift can call `encodeBarcode` and export the result with `toPng()` or `toSvg()`. See [Using the generator from Swift](#using-the-generator-from-swift).
 
 ### Building against the module in this repository
 
@@ -348,6 +362,205 @@ CameraPreview(modifier = Modifier.fillMaxSize())
 
 ---
 
+## Generating barcodes
+
+> **New in the next major release**, listed under `[Unreleased]` in [CHANGELOG.md](../CHANGELOG.md). Version 2.0.0 does not include generation.
+
+The library also draws barcodes, in every format it scans: QR Code, Data Matrix, Aztec, PDF417, EAN-13, EAN-8, UPC-A, UPC-E, Code 128, Code 39, Code 93, Codabar and ITF. Generation needs no camera, no permission and no `Info.plist` entry, and it works the same on the Android emulator and the iOS Simulator as on a phone.
+
+There are two layers:
+
+- **Data:** `encodeBarcode(...)` turns text or bytes into a `BarcodeMatrix`, an immutable grid of dark and light modules. It is pure, deterministic and thread-safe, and it **never throws**: bad input comes back as a typed `BarcodeEncodingError`. `toSvg()` and `toPng()` export a matrix without Compose.
+- **Compose:** `BarcodeImage(...)` encodes and draws in one call and shows your own content if the input cannot be encoded. `BarcodeImage(matrix, ...)`, `rememberBarcodePainter` and `drawBarcode` draw a matrix you already have.
+
+### Show a barcode
+
+```kotlin
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.mena97villalobos.scanner.BarcodeFormat
+import com.mena97villalobos.scanner.BarcodeImage
+
+@Composable
+fun RepositoryQrCode() {
+    BarcodeImage(
+        "https://github.com/mena97villalobos/ComposeScanner",
+        BarcodeFormat.QR_CODE,
+        contentDescription = "QR code linking to the repository",
+        modifier = Modifier.size(240.dp),
+    )
+}
+```
+
+The symbol is black on white with the format's recommended quiet zone, and every module is the same whole number of pixels. Those defaults are the scan-safe choice; see [Scan-reliability guidance](#scan-reliability-guidance) before changing them.
+
+### Render invalid input yourself
+
+User-entered values can be wrong: a bad check digit, a letter in an EAN, an odd number of ITF digits. `BarcodeImage` never crashes on them. It calls `onEncodingFailed` once per distinct error and draws `encodingFailedContent` in the symbol's place. The default content is an unlocalized English message meant only for development, so replace it before shipping.
+
+```kotlin
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.mena97villalobos.scanner.BarcodeEncodingError
+import com.mena97villalobos.scanner.BarcodeFormat
+import com.mena97villalobos.scanner.BarcodeImage
+
+@Composable
+fun LoyaltyCard(cardNumber: String) {
+    BarcodeImage(
+        contents = cardNumber,
+        format = BarcodeFormat.EAN_13,
+        contentDescription = "Loyalty card barcode",
+        modifier = Modifier.fillMaxWidth().height(96.dp),
+        onEncodingFailed = { error -> println("Barcode failed: ${error.message}") },  // log it however you log
+        encodingFailedContent = { error -> Text(errorText(error)) },
+    )
+}
+
+// Map the typed error to your own localized text. Keep an else branch: subtypes may be added.
+fun errorText(error: BarcodeEncodingError): String = when (error) {
+    is BarcodeEncodingError.InvalidCheckDigit -> "Check digit should be ${error.expected}"
+    is BarcodeEncodingError.InvalidLength -> "Wrong number of digits"
+    is BarcodeEncodingError.InvalidCharacter -> "Character ${error.index + 1} can't be used here"
+    else -> "This value can't be shown as a ${error.format.name} barcode"
+}
+```
+
+`Text` is Material 3, which you supply. The library itself depends only on Compose `runtime`, `ui` and `foundation`.
+
+### Validate without drawing
+
+```kotlin
+import com.mena97villalobos.scanner.BarcodeEncodingError
+import com.mena97villalobos.scanner.BarcodeEncodingResult
+import com.mena97villalobos.scanner.BarcodeFormat
+import com.mena97villalobos.scanner.encodeBarcode
+
+when (val result = encodeBarcode("5901234123458", BarcodeFormat.EAN_13)) {
+    is BarcodeEncodingResult.Success -> println(result.matrix.encodedContents)
+    is BarcodeEncodingResult.Failure -> when (val error = result.error) {
+        is BarcodeEncodingError.InvalidCheckDigit -> println("Expected ${error.expected}")  // '7'
+        else -> println(error.message)
+    }
+}
+```
+
+`getOrNull()` gives the matrix or `null`. `getOrThrow()` gives the matrix or throws `BarcodeEncodingException`, which carries the same `error`.
+
+### Encode off the main thread
+
+`BarcodeImage(contents, ...)` encodes synchronously during composition, so there is no placeholder frame and no flicker while the user types. It is memoised on `(contents, format, options)`, so recomposition does not re-encode. A very large payload, such as a QR code near version 40, a 144×144 Data Matrix or a PDF417 near its 928-codeword limit, can take milliseconds. Encode those on a background dispatcher and draw the matrix:
+
+```kotlin
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.Modifier
+import com.mena97villalobos.scanner.BarcodeFormat
+import com.mena97villalobos.scanner.BarcodeImage
+import com.mena97villalobos.scanner.BarcodeMatrix
+import com.mena97villalobos.scanner.BarcodeOptions
+import com.mena97villalobos.scanner.Pdf417Options
+import com.mena97villalobos.scanner.encodeBarcode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+@Composable
+fun BoardingPass(payload: String) {
+    val matrix by produceState<BarcodeMatrix?>(null, payload) {
+        value = withContext(Dispatchers.Default) {
+            encodeBarcode(
+                payload,
+                BarcodeFormat.PDF_417,
+                BarcodeOptions(pdf417 = Pdf417Options(errorCorrectionLevel = 5, dataColumns = 6)),
+            ).getOrNull()
+        }
+    }
+    matrix?.let { BarcodeImage(it, contentDescription = "Boarding pass barcode", modifier = Modifier.fillMaxWidth()) }
+}
+```
+
+The same works from a ViewModel: expose the `BarcodeMatrix` in your state and pass it to `BarcodeImage(matrix, ...)`.
+
+### Scan, then show it again
+
+```kotlin
+BarcodeImage(result.rawValue, result.format, contentDescription = "Scanned ${result.format.name} code")
+```
+
+`result` is the `BarcodeResult` that `BarcodeScanner` delivered. This works for almost every value; the exceptions are in [Showing a scanned barcode again](#showing-a-scanned-barcode-again).
+
+### Export to SVG or PNG
+
+```kotlin
+import com.mena97villalobos.scanner.BarcodeFormat
+import com.mena97villalobos.scanner.BarcodeStyle
+import com.mena97villalobos.scanner.encodeBarcode
+import com.mena97villalobos.scanner.toImageBitmap
+import com.mena97villalobos.scanner.toPng
+import com.mena97villalobos.scanner.toSvg
+
+val matrix = encodeBarcode("https://example.com", BarcodeFormat.QR_CODE).getOrNull()
+if (matrix != null) {
+    val svg: String = matrix.toSvg(moduleSize = 4)                    // vector, for print or the web
+    val png: ByteArray = matrix.toPng(moduleSizePx = 10)              // share sheet, file, e-mail
+    val bitmap = matrix.toImageBitmap(moduleSizePx = 8)               // Compose ImageBitmap (Kotlin only)
+    val wideMargin = matrix.toSvg(moduleSize = 4, style = BarcodeStyle(quietZone = 6))
+}
+```
+
+- `toSvg()` writes a standalone document with a viewBox in module units, `shape-rendering="crispEdges"`, one background `<rect>` (left out when the background is fully transparent) and one `<path>` for the dark modules. It is deterministic.
+- `toPng()` writes a 1-bit indexed PNG in pure common code, so the bytes are identical on Android and iOS.
+- `toImageBitmap()` draws through the same code as `BarcodeImage`, so its pixels match the composable.
+- None of them throws. Out-of-range sizes are coerced: `moduleSize` to 1..1000, and `moduleSizePx` to 1..64 and then down until each side is at most 16,384 px.
+
+### Show the human-readable text
+
+The library does not draw the digits under an EAN or UPC barcode. `BarcodeMatrix.encodedContents` is the text the symbol carries, including a computed check digit, so print it yourself:
+
+```kotlin
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.mena97villalobos.scanner.BarcodeImage
+import com.mena97villalobos.scanner.BarcodeMatrix
+
+@Composable
+fun ProductBarcode(matrix: BarcodeMatrix) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        BarcodeImage(matrix, contentDescription = "Product barcode", modifier = Modifier.fillMaxWidth().height(96.dp))
+        BasicText(matrix.encodedContents.orEmpty())   // "5901234123457" for input "590123412345"
+    }
+}
+```
+
+### Accessibility
+
+- `contentDescription` is required but nullable, as for Compose `Image`. Describe the barcode's **purpose** ("Boarding pass barcode"), not its payload. A non-null description gives the node `Role.Image`; `null` marks the barcode as decorative.
+- The payload is **never** used as a default description, because it may be a Wi-Fi password, a one-time-password secret or a ticket token.
+- `contentDescription` is not applied to the failure content. Whatever you draw in `encodingFailedContent` supplies its own semantics; a `Text` is read out as it is.
+- Show the human-readable value yourself where it helps (see above), so people can type it in when a scan fails.
+
+### Threading and state
+
+- `encodeBarcode` is safe on any thread. The library has no mutable global state.
+- `BarcodeImage` re-encodes only when `contents`, `format` or `options` change. The option classes compare by value, so a newly allocated but equal `BarcodeOptions` does not re-encode.
+- `BarcodeMatrix` is immutable. Its `equals` compares format, size, quiet zone, encoded contents and modules, and a precomputed hash makes comparing two different matrices cheap, so it is safe to keep in Compose state.
+
+---
+
 ## API reference
 
 Everything public lives in package `com.mena97villalobos.scanner`. Generated KDoc: <https://mena97villalobos.github.io/ComposeScanner/>.
@@ -441,6 +654,8 @@ Entries: `EAN_13`, `EAN_8`, `UPC_A`, `UPC_E`, `CODE_128`, `CODE_39`, `CODE_93`, 
 
 `UNKNOWN` is only ever an output: it is returned when a platform reports a symbology this library does not map. Passing it as a filter is harmless — it is stripped — but pointless.
 
+Every entry except `UNKNOWN` can also be generated: `BarcodeFormat.allFormats` is exactly the set `encodeBarcode` accepts, and `UNKNOWN` gives `BarcodeEncodingError.UnsupportedFormat`.
+
 ### `BarcodeRect`
 
 ```kotlin
@@ -464,25 +679,520 @@ New in 1.1.0. Passed to both `onCameraUnavailable` and `cameraUnavailableContent
 
 `cause` is non-null only for Android `INITIALIZATION_FAILED`.
 
+### Generation API
+
+New in the next major release (not in 2.0.0). Everything below is in `commonMain`, package `com.mena97villalobos.scanner`. The data layer (`encodeBarcode`, `BarcodeMatrix`, the options, `toSvg`, `toPng`) works outside composition, from any thread, and Swift can call it. The Compose layer (`BarcodeImage`, `rememberBarcodePainter`, `drawBarcode`, `toImageBitmap`) is Kotlin-only.
+
+#### `encodeBarcode`
+
+```kotlin
+fun encodeBarcode(contents: String, format: BarcodeFormat): BarcodeEncodingResult
+fun encodeBarcode(contents: String, format: BarcodeFormat, options: BarcodeOptions): BarcodeEncodingResult
+fun encodeBarcode(bytes: ByteArray, format: BarcodeFormat): BarcodeEncodingResult
+fun encodeBarcode(bytes: ByteArray, format: BarcodeFormat, options: BarcodeOptions): BarcodeEncodingResult
+```
+
+Encodes text or bytes as one symbol. Pure, deterministic and thread-safe; **never throws**. The overloads without `options` use `BarcodeOptions.Default`.
+
+- Only `options.characterSet`, `options.emitEci` and the sub-options of the requested format (for example `options.qrCode` for `QR_CODE`) are read and validated. An out-of-range Aztec option cannot fail a QR request.
+- The `ByteArray` overloads accept the 2-D formats only (`BarcodeFormat.all2D`). The bytes are copied and encoded as given, with no transcoding and no ECI, and `encodedContents` is `null`.
+- `BarcodeFormat.allFormats` is exactly the set of formats that can be generated.
+
+The checks run in this order, and the first failure is returned:
+
+1. `format == UNKNOWN` → `UnsupportedFormat`, even for empty input.
+2. `ByteArray` input with a linear format → `BinaryContentNotSupported`.
+3. Empty contents or bytes → `EmptyContents`.
+4. An invalid option for this format → `InvalidOption`.
+5. More than 7,089 characters or 2,953 bytes → `ContentTooLong`, before any encoding. No symbol holds more.
+6. An unpaired UTF-16 surrogate → `InvalidCharacter`.
+7. The format's own rules ([Input rules per format](#input-rules-per-format)).
+
+#### `BarcodeEncodingResult` and `BarcodeEncodingException`
+
+```kotlin
+sealed interface BarcodeEncodingResult {
+    fun getOrNull(): BarcodeMatrix?
+    @Throws(BarcodeEncodingException::class)
+    fun getOrThrow(): BarcodeMatrix
+
+    data class Success(val matrix: BarcodeMatrix) : BarcodeEncodingResult
+    data class Failure(val error: BarcodeEncodingError) : BarcodeEncodingResult
+}
+
+class BarcodeEncodingException(val error: BarcodeEncodingError) : IllegalArgumentException
+```
+
+The constructors are internal: results come only from `encodeBarcode`. `BarcodeEncodingException` is thrown only by `getOrThrow()`, and its message is `error.message`.
+
+#### `BarcodeEncodingError`
+
+A sealed interface. Every subtype is a data class with `format` (the format that was requested) and `message`.
+
+| Subtype | Extra properties | When |
+|---|---|---|
+| `EmptyContents` | none | The contents or bytes were empty. Rejected for every format. |
+| `UnsupportedFormat` | none | The format was `BarcodeFormat.UNKNOWN`, which is output-only. |
+| `BinaryContentNotSupported` | none | A `ByteArray` was passed for a linear format. |
+| `InvalidCharacter` | `index`, `codePoint` | The character at UTF-16 `index` is outside the format's alphabet or the chosen character set, is in the wrong place (a Codabar start/stop character inside the data, a UPC-E number system other than 0 or 1, a character outside a forced Code 128 set), or is an unpaired surrogate. `codePoint` is the full code point, or the lone surrogate's code unit. |
+| `InvalidLength` | `length` | The character count is not accepted: EAN-13 takes 12 or 13 digits, EAN-8 7 or 8, UPC-A 11 or 12, UPC-E 7 or 8; ITF and forced Code 128 set C need an even count. |
+| `InvalidCheckDigit` | `expected`, `actual` (`Char`) | The supplied EAN/UPC check digit is wrong. Leave it out to have it computed. |
+| `InvalidOption` | `option`, `reason` | An option of the requested format is out of range. `option` is a dotted path such as `"qrCode.minVersion"`; `reason` includes the accepted range. |
+| `ContentTooLong` | none | The data does not fit the largest symbol the options allow, or a linear format's 80-character limit. |
+| `Unexpected` | `cause` | An internal encoder defect, caught so your app does not crash. Please [report it](https://github.com/mena97villalobos/ComposeScanner/issues). |
+
+- **`message` is developer-facing English and never contains the payload**, which may be a secret. It can name a single check digit. It is safe to log. `toString()` is not: the data-class `toString()` also prints properties taken from the contents, such as `InvalidCharacter.codePoint`. (`Unexpected.toString()` names only the exception class.)
+- Show users your own localized text, chosen by subtype (see [Render invalid input yourself](#render-invalid-input-yourself)).
+- Subtypes may be added in minor releases. Keep an `else` branch in `when` expressions over this type.
+
+#### `BarcodeMatrix` and `QuietZone`
+
+```kotlin
+class BarcodeMatrix {
+    val format: BarcodeFormat
+    val width: Int                 // in modules
+    val height: Int                // in modules; 1 for linear formats
+    val quietZone: QuietZone       // recommended light margin, not included in width/height
+    val encodedContents: String?   // what the symbol carries; null for ByteArray input
+    val isLinear: Boolean          // true for the nine BarcodeFormat.all1D formats
+    operator fun get(x: Int, y: Int): Boolean   // true = dark; origin top-left
+}
+
+data class QuietZone(val left: Int, val top: Int, val right: Int, val bottom: Int)
+```
+
+- Immutable, with internal constructors. `matrix[x, y]` throws `IndexOutOfBoundsException` outside `0 until width` × `0 until height`.
+- **No quiet zone is included.** The renderers add `quietZone` (or `BarcodeStyle.quietZone`) around the symbol.
+- Linear formats have `height == 1`; renderers stretch the bars vertically. PDF417 rows are already repeated `Pdf417Options.rowHeight` times, so every cell of every format is square.
+- `encodedContents` is the text the symbol carries: the contents as given for the 2-D formats; with the computed check digit for EAN-13, EAN-8 and UPC-A; as 8 digits for UPC-E; with the start/stop characters included and normalised to `A`–`D` for Codabar; and with the mod-43 check character for Code 39 when `checkDigit` is on. It is `null` for `ByteArray` input.
+- `equals` compares format, size, quiet zone, encoded contents and modules. `toString()` is `BarcodeMatrix(QR_CODE, 25x25)` and never includes the contents.
+
+#### `BarcodeOptions` and `BarcodeCharacterSet`
+
+```kotlin
+class BarcodeOptions(
+    val characterSet: BarcodeCharacterSet = BarcodeCharacterSet.UTF_8,
+    val emitEci: Boolean = true,
+    val qrCode: QrCodeOptions = QrCodeOptions.Default,
+    val dataMatrix: DataMatrixOptions = DataMatrixOptions.Default,
+    val aztec: AztecOptions = AztecOptions.Default,
+    val pdf417: Pdf417Options = Pdf417Options.Default,
+    val code128: Code128Options = Code128Options.Default,
+    val code39: Code39Options = Code39Options.Default,
+)
+
+enum class BarcodeCharacterSet { UTF_8, ISO_8859_1 }
+```
+
+`characterSet` and `emitEci` apply to text in the 2-D formats; see [Character sets and ECI](#character-sets-and-eci). The linear formats ignore them.
+
+All option classes (`BarcodeOptions`, the six per-format classes below, and `BarcodeStyle`) follow the same rules:
+
+- They are immutable `@Immutable` classes (not data classes) with value `equals`/`hashCode`, a `copy(...)` and a `Default` companion value.
+- **Constructors never throw.** An out-of-range option is reported by `encodeBarcode` as `InvalidOption`, and only when the requested format reads it. `BarcodeStyle` values are coerced when drawing instead.
+- New parameters will be appended with defaults, so pass arguments by name.
+
+```kotlin
+val options = BarcodeOptions(
+    qrCode = QrCodeOptions(errorCorrection = QrErrorCorrection.H),
+    code39 = Code39Options(fullAscii = true),
+)
+val withRectangles = options.copy(dataMatrix = DataMatrixOptions(shape = DataMatrixShape.RECTANGLE))
+```
+
+#### Per-format options
+
+| Option | Default | Valid values | Meaning |
+|---|---|---|---|
+| `QrCodeOptions.errorCorrection` | `QrErrorCorrection.M` | `L`, `M`, `Q`, `H` | Recovery capacity of about 7 %, 15 %, 25 % and 30 %. Use `H` under a logo. |
+| `QrCodeOptions.minVersion`, `maxVersion` | `1`, `40` | 1 ≤ min ≤ max ≤ 40 | The smallest version in the range that fits is used. Version V is 4V + 17 modules wide. The mask is always chosen by the ISO/IEC 18004 penalty rules. |
+| `DataMatrixOptions.shape` | `DataMatrixShape.SQUARE` | `SQUARE`, `RECTANGLE`, `ANY` | `SQUARE`: the 24 square sizes, 10×10 to 144×144. `RECTANGLE`: the 6 ISO rectangles, 8×18 to 16×48 (no DMRE). `ANY`: either shape — the first size, in ISO table order, that holds the data as encoded for `ANY`. That is usually the smallest symbol of either shape, but for rare inputs one size larger than `SQUARE` or `RECTANGLE` alone would give (the same as ZXing's `FORCE_NONE`). |
+| `AztecOptions.errorCorrectionPercent` | `33` | 5..95 | ZXing's meaning: error-correction bits = data bits × percent / 100 + 11. 33 gives about 25 % of the symbol, close to ISO/IEC 24778's recommended 23 % + 3 codewords. |
+| `AztecOptions.form` | `AztecForm.AUTO` | `AUTO`, `COMPACT`, `FULL_RANGE` | `AUTO` picks the smallest compact or full-range symbol. `COMPACT`: 1–4 layers, 15×15 to 27×27, at most 64 data words. `FULL_RANGE`: 1–32 layers, 19×19 to 151×151. |
+| `AztecOptions.layers` | `0` | 0; 1..4 with `COMPACT`; 1..32 with `FULL_RANGE` | 0 picks the fewest layers that fit. A non-zero value with `AUTO` is invalid. |
+| `Pdf417Options.errorCorrectionLevel` | `null` | `null` or 0..8 | Level L adds 2^(L+1) error-correction codewords. `null` uses the ISO/IEC 15438 recommended minimum for n data codewords (length descriptor included): n ≤ 40 → 2, n ≤ 160 → 3, n ≤ 320 → 4, otherwise 5. When that level does not fit in 928 codewords, the highest lower level that fits is used. It is never lowered to fit a fixed `dataColumns`: pass a lower level explicitly for that. |
+| `Pdf417Options.dataColumns` | `null` | `null` or 1..30 | `null` picks an aspect ratio of about 3:1 over 3–90 rows. A column count the data cannot fit at the chosen (or automatic) error-correction level gives `ContentTooLong`. |
+| `Pdf417Options.compact` | `false` | | Truncated PDF417: no right row indicator and a one-module stop pattern. Narrower, but not every reader supports it. |
+| `Pdf417Options.rowHeight` | `3` | 3..10 | Module height of each row (ISO minimum 3), built into the matrix: `height` = rows × `rowHeight`. |
+| `Code128Options.codeSet` | `Code128CodeSet.AUTO` | `AUTO`, `A`, `B`, `C` | `AUTO` switches between the code sets to keep the symbol short (ZXing's heuristic). `A` (ASCII 0–95), `B` (ASCII 32–127) or `C` (digit pairs, even count only) forces one set. |
+| `Code39Options.fullAscii` | `false` | | Encode any ASCII 0–127 character with the Full ASCII pairs. When on, it applies to **every** character, so `$` becomes `/D`. The reader must be in Full ASCII mode. |
+| `Code39Options.checkDigit` | `false` | | Append the mod-43 check character. It is part of `encodedContents`. |
+
+EAN-13, EAN-8, UPC-A, UPC-E, Code 93, Codabar and ITF have no options; their fixed rules are in [Input rules per format](#input-rules-per-format).
+
+#### `BarcodeStyle` and `BarcodeScaling`
+
+```kotlin
+class BarcodeStyle(
+    val foreground: Color = Color.Black,   // dark modules
+    val background: Color = Color.White,   // light modules and the quiet zone
+    val quietZone: Int? = null,            // uniform quiet zone in modules; null = BarcodeMatrix.quietZone
+    val scaling: BarcodeScaling = BarcodeScaling.WHOLE_PIXELS,
+)
+
+enum class BarcodeScaling { WHOLE_PIXELS, FILL }
+```
+
+- Colours are never taken from the Material theme: dark mode would invert the symbol, and many readers reject inverted symbols. Keep a dark `foreground` on a light `background`. A transparent `background` is fine only on a light backdrop.
+- `quietZone` applies to all four sides of a 2-D symbol and to the left and right of a linear one. Negative values count as 0.
+- `WHOLE_PIXELS` (the default) makes every module the same whole number of device pixels, the largest that fits the symbol and its quiet zone, and centres the symbol, which keeps the bar-width ratios of linear formats exact. The margin left over by the centring is not painted, so whatever is behind the composable shows there. Below one pixel per module it falls back to `FILL`.
+- `FILL` fills the available space exactly, with module edges snapped to the pixel grid, so module widths vary by at most one pixel. The two axes scale independently, so a 2-D symbol in a non-square area gets non-square modules: give it a square area, for example with `Modifier.aspectRatio(1f)`.
+- `toSvg()` ignores `scaling`, and `toPng()` always uses whole pixels.
+
+#### `BarcodeImage` composables
+
+```kotlin
+@Composable
+fun BarcodeImage(
+    contents: String,
+    format: BarcodeFormat,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    options: BarcodeOptions = BarcodeOptions.Default,
+    style: BarcodeStyle = BarcodeStyle.Default,
+    onEncodingFailed: (error: BarcodeEncodingError) -> Unit = {},
+    encodingFailedContent: @Composable (error: BarcodeEncodingError) -> Unit = { /* default */ },
+)
+
+@Composable
+fun BarcodeImage(
+    matrix: BarcodeMatrix,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    style: BarcodeStyle = BarcodeStyle.Default,
+)
+```
+
+| Parameter | Description |
+|---|---|
+| `contents`, `format`, `options` | What to encode; see `encodeBarcode`. Encoding runs synchronously in `remember(contents, format, options)`. |
+| `matrix` | A symbol you already encoded, for example on `Dispatchers.Default`. This overload cannot fail. |
+| `contentDescription` | The barcode's purpose, for accessibility services, or `null` if it is decorative. Non-null gives the node `Role.Image`. The payload is never used as a default. |
+| `modifier` | Applied to the symbol, or to the failure content. Without a size, a 2-D symbol measures 4.dp per module and a linear one 2.dp per module wide by its nominal bar height, quiet zone included. When the space is smaller, a 2-D symbol shrinks keeping its aspect ratio, while a linear symbol is limited on each axis separately: `Modifier.height(96.dp)` shortens the bars but keeps the intrinsic width. |
+| `style` | Colours, quiet zone and pixel scaling. |
+| `onEncodingFailed` | Called on the main thread after composition, once per distinct error, when `contents` cannot be encoded. Default: no-op. |
+| `encodingFailedContent` | Drawn instead of the symbol, in the same bounds, when `contents` cannot be encoded. Default: an unlocalized English message meant only as a development placeholder. |
+
+The name `BarcodeImage` avoids a clash with ML Kit's `Barcode` class, which many Android apps import, and mirrors Compose's `Image`.
+
+#### `rememberBarcodePainter` and `drawBarcode`
+
+```kotlin
+@Composable
+fun rememberBarcodePainter(matrix: BarcodeMatrix, style: BarcodeStyle = BarcodeStyle.Default, moduleSize: Dp = Dp.Unspecified): Painter
+
+fun DrawScope.drawBarcode(
+    matrix: BarcodeMatrix,
+    style: BarcodeStyle = BarcodeStyle.Default,
+    topLeft: Offset = Offset.Zero,
+    size: Size = Size(this.size.width - topLeft.x, this.size.height - topLeft.y),
+)
+```
+
+- `rememberBarcodePainter` returns a `Painter` for `Image`, `Icon` or `Modifier.paint`. Its intrinsic size is the module count, quiet zone included, times `moduleSize`; `Dp.Unspecified` means 4.dp for 2-D and 2.dp for linear formats, at the nominal bar height. An explicit `moduleSize` is used exactly (1.5.dp gives fractional pixels); only the default is rounded to whole pixels.
+- `drawBarcode` is the single rendering primitive behind `BarcodeImage`, the painter and `toImageBitmap`, so all of them produce the same pixels. It draws the symbol and its quiet zone into `size` at `topLeft`, in absolute coordinates, so it is never mirrored in a right-to-left layout. Linear symbols are stretched to the full height. It is hidden from Swift.
+
+```kotlin
+Image(rememberBarcodePainter(matrix), contentDescription = "Coupon", modifier = Modifier.fillMaxWidth())
+
+Canvas(Modifier.size(200.dp)) {
+    drawBarcode(matrix, BarcodeStyle(quietZone = 2))
+}
+```
+
+#### `toSvg`, `toPng` and `toImageBitmap`
+
+```kotlin
+fun BarcodeMatrix.toSvg(): String
+fun BarcodeMatrix.toSvg(moduleSize: Int = 1, style: BarcodeStyle = BarcodeStyle.Default, barHeight: Int? = null): String
+fun BarcodeMatrix.toPng(): ByteArray
+fun BarcodeMatrix.toPng(moduleSizePx: Int = 8, style: BarcodeStyle = BarcodeStyle.Default, barHeight: Int? = null): ByteArray
+fun BarcodeMatrix.toImageBitmap(moduleSizePx: Int = 8, style: BarcodeStyle = BarcodeStyle.Default, barHeight: Int? = null): ImageBitmap
+```
+
+| Parameter | Description |
+|---|---|
+| `moduleSize` | SVG user units per module, coerced to 1..1000. |
+| `moduleSizePx` | Pixels per module, coerced to 1..64, then reduced until each side of the image is at most 16,384 px. |
+| `style` | Colours and quiet zone. A colour with alpha below 255 becomes `fill-opacity` in SVG and a `tRNS` entry in PNG. |
+| `barHeight` | Bar height of a linear symbol in modules, or `null` for the format's nominal height ([table](#symbol-sizes-and-quiet-zones)). Ignored for 2-D formats. |
+
+- In Kotlin, `toSvg()` and `toPng()` resolve to the zero-argument overloads: `toSvg()` is `toSvg(moduleSize = 1)` and `toPng()` is `toPng(moduleSizePx = 8)`, both in `BarcodeStyle.Default`. The zero-argument overloads exist because Swift does not see default arguments.
+- `toPng()` writes a 1-bit indexed PNG (a two-entry `PLTE`) with fixed-Huffman DEFLATE. A translucent foreground is blended over the background, as the other renderers draw it, and `tRNS` is written only when the background is not opaque. It is pure common code and byte-for-byte deterministic.
+- **Prefer opaque colours with `toPng()`.** Apple's ImageIO decodes a palette PNG whose colours are partially transparent as premultiplied but labels it straight, so iOS draws such a PNG too dark. Opaque colours are unaffected, including an opaque foreground on a fully transparent background.
+- `toImageBitmap()` draws through `drawBarcode`, so its pixels match `BarcodeImage`. It is hidden from Swift, which uses `toPng()` instead.
+- None of these functions throws.
+
 ---
 
 ## Supported formats
 
-| Format | Android (ML Kit) | iOS |
+| Format | Scan: Android (ML Kit) | Scan: iOS | Generate (both platforms) |
+|---|---|---|---|
+| EAN-13 | yes | yes | yes |
+| EAN-8 | yes | yes | yes |
+| UPC-A | yes | yes, with a caveat — see [iOS UPC-A](#ios) | yes |
+| UPC-E | yes | yes | yes |
+| Code 128 | yes | yes | yes |
+| Code 39 | yes | yes | yes |
+| Code 93 | yes | yes | yes |
+| Codabar | yes | yes, via the Vision framework | yes |
+| ITF | yes | yes (requests both Interleaved 2-of-5 and ITF-14) | yes |
+| PDF-417 | yes | yes | yes |
+| QR Code | yes | yes | yes |
+| Data Matrix | yes | yes | yes |
+| Aztec | yes | yes | yes |
+
+Generation runs the same Kotlin code on both platforms, so there is no per-platform difference to list.
+
+---
+
+## Input rules per format
+
+These rules apply to the `String` overloads of `encodeBarcode` and to `BarcodeImage(contents, ...)`. For every format:
+
+- **Empty contents are rejected** (`EmptyContents`).
+- **"Digits" means the ASCII characters `0`–`9` only.** Other Unicode digits, such as the Arabic-Indic `٣`, give `InvalidCharacter`.
+- **The variable-length linear formats (Code 128, Code 39, Code 93, Codabar and ITF) accept at most 80 data characters.** Code 39 and Code 93 count symbol characters after Full ASCII expansion, and ITF counts digits. Longer input gives `ContentTooLong`.
+- **EAN-13, EAN-8, UPC-A and UPC-E have fixed lengths.** Any other length, however long, gives `InvalidLength`, never `ContentTooLong`.
+- **Anything longer than 7,089 characters (or 2,953 bytes)** gives `ContentTooLong` before any encoding, because no symbol holds more.
+
+| Format | Accepted input | Length and capacity | What the generator adds or checks |
+|---|---|---|---|
+| `QR_CODE` | Any text, or bytes | Version 40-L holds 7,089 digits, 4,296 alphanumeric characters (`0-9 A-Z space $ % * + - . / :`) or 2,953 bytes; version 40-H holds 1,273 bytes. Text with any non-ASCII character carries a UTF-8 ECI, whose 12-bit header leaves room for 2,952 bytes at 40-L. | One mode (numeric, alphanumeric or byte) is chosen for the whole payload. The smallest version in `minVersion..maxVersion` that fits is used, and the mask is chosen by the ISO penalty rules. Japanese text is encoded as UTF-8 bytes, because Kanji mode is not supported. |
+| `DATA_MATRIX` | Any text, or bytes | 144×144 holds 3,116 digits, 2,335 upper-case letters or 1,556 bytes. | The encodation (ASCII, C40, Text, X12, EDIFACT or Base256) is chosen automatically with ZXing's look-ahead. A Macro 05 or 06 message (header `[)>␞05␝` or `[)>␞06␝`, trailer `␞␄`) is compressed: its header and trailer become one codeword, except when an ECI is written. |
+| `AZTEC` | Any text, or bytes | Compact: 1–4 layers, 15×15 to 27×27, at most 64 data words. Full-range: 1–32 layers, 19×19 to 151×151. | The mode sequence (Upper, Lower, Mixed, Punct, Digit, Binary) is chosen by ZXing's optimal high-level encoder. |
+| `PDF_417` | Any text, or bytes | At most 928 codewords, in 3–90 rows of 1–30 data columns. | Text, numeric (44 digits in 15 codewords) and byte compaction are chosen automatically, and the error-correction level comes from the ISO table unless you set one. |
+| `EAN_13` | Digits | 12 (check digit computed) or 13 (check digit validated). | 95 modules. `"590123412345"` encodes as `5901234123457`. |
+| `EAN_8` | Digits | 7 or 8. | 67 modules. `"9638507"` encodes as `96385074`. |
+| `UPC_A` | Digits | 11 or 12. | Encoded as an EAN-13 with an implied leading `0`, which gives identical bars: 95 modules. `"03600029145"` encodes as `036000291452`. |
+| `UPC_E` | Digits; the first (number system) must be `0` or `1` | 7 (check digit computed over the UPC-A expansion) or 8 (validated). | 51 modules. `encodedContents` has 8 digits: `"0123456"` encodes as `01234565`. |
+| `CODE_128` | ASCII 0–127 | 1–80 characters. | Start code, code-set switches, the mod-103 check character and the stop pattern are added. With `AUTO`, runs of digits use set C. Characters above 127 are rejected, including `ñ` (U+00F1) and U+00F2–U+00F4, which ZXing silently turned into function codes. |
+| `CODE_39` | `0-9 A-Z space - . $ / + %`; with `fullAscii`, any ASCII 0–127 | At most 80 symbol characters after Full ASCII expansion. | `*` start/stop characters are added, so `*` in the data is rejected. With `checkDigit`, the mod-43 check character is appended (`"CODE39"` → `CODE39W`). Width is 16n + 31 modules. |
+| `CODE_93` | ASCII 0–127 | At most 80 symbol characters after expansion: characters outside `0-9 A-Z space - . $ / + %` take two. | The C and K check characters are always added (`"TEST93"` is written as `*TEST93+6*`). Width is 9(n + 4) + 1 modules. Readers need extended (full ASCII) Code 93 to restore characters outside the base set. |
+| `CODABAR` | `0-9 - $ : / . +`, optionally with start/stop characters `A B C D` (or `T N * E`, any case) at **both** ends | 1–80 input characters. Start/stop characters count only when you supply them: up to 80 data characters without them (the added `A…A` does not count), or 78 between them. | Without start/stop characters, `A…A` is added (`"40156"` → `A40156A`). `T N * E` become `A B C D` (`"t123n"` → `A123B`). A start/stop character at only one end, or inside the data, gives `InvalidCharacter`. A start/stop pair with no data (`"AB"`) is encoded, as ZXing does, but readers ignore such a symbol. |
+| `ITF` | Digits | An even number, 2–80. | No check digit is added or validated, because not every ITF is an ITF-14. No bearer bars. |
+
+Examples of rejected input:
+
+| Call | Result |
+|---|---|
+| `encodeBarcode("5901234123458", BarcodeFormat.EAN_13)` | `InvalidCheckDigit(expected = '7', actual = '8')` |
+| `encodeBarcode("59012341234٣", BarcodeFormat.EAN_13)` | `InvalidCharacter(index = 11, codePoint = 0x663)` |
+| `encodeBarcode("59012341234", BarcodeFormat.EAN_13)` | `InvalidLength(length = 11)` |
+| `encodeBarcode("2123456", BarcodeFormat.UPC_E)` | `InvalidCharacter(index = 0, ...)`: the number system must be 0 or 1 |
+| `encodeBarcode("España", BarcodeFormat.CODE_128)` | `InvalidCharacter(index = 4, codePoint = 0xF1)` |
+| `encodeBarcode("abc", BarcodeFormat.CODE_39)` | `InvalidCharacter(index = 0, ...)`; with `Code39Options(fullAscii = true)` it encodes as `+A+B+C` |
+| `encodeBarcode("A123", BarcodeFormat.CODABAR)` | `InvalidCharacter(index = 0, ...)`: a start character without a stop character |
+| `encodeBarcode("123", BarcodeFormat.ITF)` | `InvalidLength(length = 3)` |
+
+---
+
+## Character sets and ECI
+
+The **linear formats** accept only their own ASCII alphabets (see above) and ignore `characterSet` and `emitEci`.
+
+The **2-D formats** encode bytes. Text becomes bytes like this:
+
+| Input | Bytes | ECI designator written |
 |---|---|---|
-| EAN-13 | yes | yes |
-| EAN-8 | yes | yes |
-| UPC-A | yes | yes, with a caveat — see [iOS UPC-A](#ios) |
-| UPC-E | yes | yes |
-| Code 128 | yes | yes |
-| Code 39 | yes | yes |
-| Code 93 | yes | yes |
-| Codabar | yes | yes, via the Vision framework |
-| ITF | yes | yes (requests both Interleaved 2-of-5 and ITF-14) |
-| PDF-417 | yes | yes |
-| QR Code | yes | yes |
-| Data Matrix | yes | yes |
-| Aztec | yes | yes |
+| `String`, `BarcodeCharacterSet.UTF_8` (default) | UTF-8 | 26, if any byte is above 0x7F and `emitEci` is on |
+| `String`, `BarcodeCharacterSet.ISO_8859_1` | One byte per character. A character above U+00FF gives `InvalidCharacter` with its full code point. | 3, if any byte is above 0x7F and `emitEci` is on |
+| `ByteArray` | As given | Never |
+
+- **Plain ASCII never carries an ECI**, so an ASCII payload gives the same symbol under either character set and every reader handles it.
+- An ECI tells the reader how to turn the bytes back into text. Without one, each reader guesses, and a wrong guess (Latin-1 or Shift_JIS, for example) garbles the text. That is why UTF-8 with ECI is the default.
+- A string with an unpaired UTF-16 surrogate is rejected (`InvalidCharacter`) instead of being silently turned into `?` or U+FFFD.
+- Both designators are verified end to end: ZXing (on the JVM) and Apple Vision (on the iOS simulator) decode ECI 26 in all four 2-D formats and ECI 3 in QR codes back to the original text.
+- Mode choice looks at the byte values, not at the character set: QR numeric and alphanumeric modes, Data Matrix C40, Text, X12 and EDIFACT, and PDF417 text and numeric compaction are all chosen from the bytes.
+
+How ECI 26 is written:
+
+| Format | Written as |
+|---|---|
+| QR Code | mode indicator `0111` and the 8-bit designator `00011010`, before the byte segment |
+| Data Matrix | codewords `241, 27`, first |
+| Aztec | `FLG(2)` followed by the digits `2`, `6` |
+| PDF417 | codewords `927, 26` |
+
+**Reader support.** ECI decoding has been verified with ZXing and with Apple Vision in all four 2-D formats. ML Kit's and AVFoundation's handling of ECI has not been verified. If a reader you depend on shows garbled text or rejects the symbol, set `BarcodeOptions(emitEci = false)`; the reader then has to guess the encoding.
+
+---
+
+## Symbol sizes and quiet zones
+
+The **quiet zone** is the light margin a reader needs around the symbol. `BarcodeMatrix.quietZone` holds the recommended value below, and every renderer adds it unless `BarcodeStyle.quietZone` overrides it. Linear symbols are one module high in the matrix and are drawn at the **nominal bar height**, unless you give `barHeight` to `toSvg`/`toPng`/`toImageBitmap` or a size to the composable.
+
+| Format | Quiet zone left / top / right / bottom (modules) | Nominal bar height (modules) | Symbol size |
+|---|---|---|---|
+| QR Code | 4 / 4 / 4 / 4 | not applicable | (4V + 17)², V = version 1–40 |
+| Data Matrix | 2 on every side (ISO minimum 1) | not applicable | 10×10 to 144×144 square; 8×18 to 16×48 rectangular |
+| Aztec | 2 on every side (ISO minimum 0; it helps on dark app backgrounds) | not applicable | 15×15 to 27×27 compact; 19×19 to 151×151 full-range |
+| PDF417 | 2 on every side | not applicable | width 17c + 69 (compact: 17c + 35) for c data columns; height rows × `rowHeight` |
+| EAN-13 | 11 / 0 / 7 / 0 | 69 | 95 wide |
+| EAN-8 | 7 / 0 / 7 / 0 | 55 | 67 wide |
+| UPC-A | 9 / 0 / 9 / 0 | 69 | 95 wide |
+| UPC-E | 9 / 0 / 7 / 0 | 69 | 51 wide |
+| Code 128, Code 39, Code 93, Codabar, ITF | 10 / 0 / 10 / 0 | max(32, ⌈0.15 × width⌉) | depends on the data |
+
+Code 39, Codabar and ITF use a **3:1** wide-to-narrow ratio. The Code 39 and ITF standards (ISO/IEC 16388 and 16390) require at least 2.2:1 when the narrow bar is under 0.5 mm, which is always the case on a phone screen. ZXing's writers use 2:1 for Code 39 and Codabar.
+
+---
+
+## Scan-reliability guidance
+
+A generated symbol is correct by construction. Whether a camera reads it depends on how it is shown.
+
+- **Dark on light, never inverted.** Keep a dark `foreground` on a light `background`. Do not take colours from your theme: in dark mode that inverts the symbol, and many readers reject light-on-dark symbols. In a dark theme, put the barcode on a white card (for example `Surface(color = Color.White)`). Brand colours are fine if the contrast stays strong.
+- **Keep the quiet zone.** Do not set `BarcodeStyle.quietZone` below the recommended value, and keep text, borders and other graphics out of it.
+- **Enough pixels per module.** Use at least 2 px per module, and 3 px or more for 2-D codes that phones will read. Keep `BarcodeScaling.WHOLE_PIXELS` (the default), especially for linear formats, where uneven bar widths change the bar-width ratios that readers measure.
+- **Screen brightness.** Readers struggle with dim screens. Raise the screen brightness while a code is shown (for example at checkout or boarding), and restore it afterwards.
+- **Give linear barcodes enough height.** The nominal bar heights in the table above are a good default; much shorter bars are harder to aim a camera at.
+- **Prefer smaller payloads.** A short URL gives a smaller QR code with bigger modules, which reads from further away.
+- **Logos on QR codes.** A logo destroys the modules under it, and only error correction recovers them. If you add one:
+  - use `QrErrorCorrection.H` (about 30 % recovery);
+  - keep the logo to at most 20 % of the symbol's area, centred;
+  - never cover a finder pattern (the three large corner squares) or the quiet zone;
+  - size the logo from the symbol, not from the composable: with `WHOLE_PIXELS` the symbol is drawn at the largest whole number of pixels per module that fits, so it can be noticeably smaller than its box, and a logo sized from the box can cover much more than 20 %;
+  - test the result with the readers your users have.
+
+```kotlin
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
+import com.mena97villalobos.scanner.BarcodeFormat
+import com.mena97villalobos.scanner.BarcodeImage
+import com.mena97villalobos.scanner.BarcodeOptions
+import com.mena97villalobos.scanner.QrCodeOptions
+import com.mena97villalobos.scanner.QrErrorCorrection
+import com.mena97villalobos.scanner.encodeBarcode
+
+// Level H for the modules under the logo. Version 3 (29 modules) or larger keeps a logo of
+// 0.4 of the symbol's side clear of the finder patterns and their separators.
+private val LogoQrOptions =
+    BarcodeOptions(qrCode = QrCodeOptions(errorCorrection = QrErrorCorrection.H, minVersion = 3))
+
+@Composable
+fun QrCodeWithLogo(url: String, logo: Painter) {
+    // Encode first, so the logo can be sized from the symbol.
+    val matrix = remember(url) {
+        encodeBarcode(url, BarcodeFormat.QR_CODE, LogoQrOptions).getOrNull()
+    } ?: return // Too long for a QR code: show your own fallback here.
+    BoxWithConstraints(Modifier.size(240.dp), contentAlignment = Alignment.Center) {
+        BarcodeImage(matrix, contentDescription = "Link to our menu", modifier = Modifier.fillMaxSize())
+        // The pixels per module WHOLE_PIXELS uses: the largest whole number that fits the symbol
+        // and its quiet zone (0, and no logo, if the box is smaller than one pixel per module).
+        val modules = matrix.width + matrix.quietZone.left + matrix.quietZone.right
+        val modulePx = minOf(constraints.maxWidth, constraints.maxHeight) / modules
+        // 0.4 of the symbol's side is 16 % of its area, under the 20 % limit.
+        val logoPx = matrix.width * modulePx * 2 / 5
+        val logoSize = with(LocalDensity.current) { logoPx.toDp() }
+        Image(logo, contentDescription = null, modifier = Modifier.size(logoSize))
+    }
+}
+```
+
+---
+
+## Showing a scanned barcode again
+
+For a `BarcodeResult` from `BarcodeScanner`,
+
+```kotlin
+BarcodeImage(result.rawValue, result.format, contentDescription = "Scanned ${result.format.name} code")
+```
+
+produces a symbol that scans back to the same `rawValue` and `format`, so one phone can show what another scanned. The modules need not match the original: the original's QR version, mask or error-correction level, for example, cannot be recovered from a `BarcodeResult`. Known exceptions:
+
+- **UPC-A on iOS.** When you asked the scanner for both `UPC_A` and `EAN_13`, iOS reports a UPC-A as `EAN_13` with 13 digits starting with `0` (see [iOS](#ios)). Regenerating that gives identical bars, because a UPC-A is an EAN-13 with a leading `0`, but the matrix is an `EAN_13` one: 13-digit `encodedContents` and EAN-13's quiet zone (11/7 instead of 9/9).
+- **Codabar start/stop characters.** Readers differ in whether `rawValue` includes them. If it does not, the generator adds `A…A`, which may differ from the original's. If it does, `T N * E` come back as `A B C D`.
+- **The Code 39 check character.** A reader that is not checking for the mod-43 character returns it as part of the data. Regenerating that value encodes it as data, and `Code39Options(checkDigit = true)` would then append a second one.
+- **Code 39 Full ASCII.** A value with lower-case letters or other characters outside the base set needs `Code39Options(fullAscii = true)`.
+- **Code 128 with characters above 127.** Code 128 can carry Latin-1 characters such as `é` through FNC4, but the generator does not write FNC4, so such a value gives `InvalidCharacter`.
+- **Long linear values.** A Code 128 (or other linear) value longer than 80 characters gives `ContentTooLong`, even if the original symbol held it.
+- **Non-ASCII text in 2-D formats.** It is regenerated as UTF-8 with an ECI designator (see [Character sets and ECI](#character-sets-and-eci)), whatever the original used. ECI handling in ML Kit and AVFoundation, the readers `BarcodeScanner` uses, has not been verified. If the other phone shows garbled text or does not read the symbol, try `BarcodeOptions(emitEci = false)`.
+- **GS1 symbols** (GS1-128, GS1 DataMatrix, GS1 QR) are regenerated as plain symbols, because the generator does not write FNC1. A GS1-aware reader does not treat the result as GS1.
+- **`BarcodeFormat.UNKNOWN`** cannot be generated (`UnsupportedFormat`).
+
+---
+
+## Using the generator from Swift
+
+The data layer of the generator is plain Kotlin, so Swift sees it in the `scannerKit` XCFramework, or in your own KMP framework if it `export()`s the library (see [4. iOS setup](#4-ios-setup)). The composables are not exported, as for the scanner.
+
+```swift
+import scannerKit
+
+let result = BarcodeEncodingKt.encodeBarcode(contents: "hello", format: .qrCode)
+if let ok = result as? BarcodeEncodingResultSuccess {
+    let dark = ok.matrix.get(x: 0, y: 0)
+    let svg = ok.matrix.toSvg()
+}
+if let failure = result as? BarcodeEncodingResultFailure {
+    print(failure.error.message)
+}
+do {
+    let matrix = try result.getOrThrow()
+} catch {
+    // BarcodeEncodingException
+}
+```
+
+| Kotlin | Swift |
+|---|---|
+| `encodeBarcode(contents, format)` and `encodeBarcode(contents, format, options)` | `BarcodeEncodingKt.encodeBarcode(contents:format:)` and `encodeBarcode(contents:format:options:)` |
+| `encodeBarcode(bytes, format)` and `encodeBarcode(bytes, format, options)` | `BarcodeEncodingKt.encodeBarcode(bytes:format:)` and `encodeBarcode(bytes:format:options:)`, taking a `KotlinByteArray` |
+| `BarcodeFormat.QR_CODE`, `CODE_128`, … | `.qrCode`, `.code128`, … |
+| `BarcodeEncodingResult.Success` / `.Failure` | `BarcodeEncodingResultSuccess` / `BarcodeEncodingResultFailure` |
+| `result.getOrThrow()` | `try result.getOrThrow()` |
+| `BarcodeEncodingError.InvalidCharacter` and the other subtypes | `BarcodeEncodingErrorInvalidCharacter`, … (`InvalidCheckDigit.expected` and `actual` are `unichar`) |
+| `matrix[x, y]` | `matrix.get(x:y:)` |
+| `matrix.toSvg()`, `matrix.toPng()` | `matrix.toSvg()`, `matrix.toPng()` (a `KotlinByteArray`), and the full `toSvg(moduleSize:style:barHeight:)`, `toPng(moduleSizePx:style:barHeight:)` |
+| `QrCodeOptions.Default` | `QrCodeOptions.companion.Default` |
+| `qrOptions.copy(errorCorrection = …)` | `qrOptions.doCopy(errorCorrection:minVersion:maxVersion:)`, with every argument |
+| `AztecForm.AUTO`, `Code128CodeSet.AUTO` | `.automatic` |
+| `AztecForm.FULL_RANGE`, `QrErrorCorrection.H` | `.fullRange`, `.h` |
+| `BarcodeCharacterSet.UTF_8`, `ISO_8859_1` | `.utf8`, `.iso88591` |
+| `BarcodeScaling.WHOLE_PIXELS`, `FILL` | `.wholePixels`, `.fill` |
+
+- **Swift does not see default arguments.** Pass every argument, start from `X.companion.Default` and change it with `doCopy(...)`, or use the zero-argument `toSvg()` and `toPng()`.
+- **`drawBarcode` and `toImageBitmap` are hidden from Swift**, because their Compose and Skia types cannot be used there. Use `toPng()` for a bitmap or `toSvg()` for vectors.
+- **`BarcodeStyle` colours are packed `UInt64` values** in Swift, because Compose's `Color` is a value class. An sRGB colour is its 32-bit ARGB value shifted left by 32 bits:
+
+```swift
+let style = BarcodeStyle.companion.Default.doCopy(
+    foreground: UInt64(0xFF1B1B1F) << 32, background: UInt64(0xFFFFFFFF) << 32,
+    quietZone: KotlinInt(int: 2), scaling: .wholePixels)
+```
+
+Turning the PNG into a `UIImage`, and a `Data` payload into a `KotlinByteArray`:
+
+```swift
+import UIKit
+import scannerKit
+
+func barcodeImage(_ text: String, format: BarcodeFormat) -> UIImage? {
+    guard let matrix = BarcodeEncodingKt.encodeBarcode(contents: text, format: format).getOrNull() else { return nil }
+    let png = matrix.toPng(moduleSizePx: 8, style: BarcodeStyle.companion.Default, barHeight: nil)
+    var data = Data(count: Int(png.size))
+    for i in 0..<Int(png.size) { data[i] = UInt8(bitPattern: png.get(index: Int32(i))) }
+    return UIImage(data: data)
+}
+
+func kotlinBytes(_ data: Data) -> KotlinByteArray {
+    let bytes = KotlinByteArray(size: Int32(data.count))
+    for (i, b) in data.enumerated() { bytes.set(index: Int32(i), value: Int8(bitPattern: b)) }
+    return bytes
+}
+```
 
 ---
 
@@ -490,7 +1200,7 @@ New in 1.1.0. Passed to both `onCameraUnavailable` and `cameraUnavailableContent
 
 ### Android
 
-- **CameraX** (`androidx.camera:*:1.5.1`) drives the preview and analysis; **ML Kit** (`com.google.mlkit:barcode-scanning:17.3.0`) decodes.
+- **CameraX** (`androidx.camera:*:1.6.2`) drives the preview and analysis; **ML Kit** (`com.google.mlkit:barcode-scanning:17.3.0`) decodes.
 - The back camera is preferred; the front camera is used on devices that only have one; if neither exists, `NO_CAMERA` is reported.
 - Analysis uses `STRATEGY_KEEP_ONLY_LATEST`, so frames are dropped rather than queued under load.
 - Each unique decoded value is reported at most once per second, and at most 200 recently-seen values are tracked (LRU).
@@ -522,6 +1232,8 @@ New in 1.1.0. Passed to both `onCameraUnavailable` and `cameraUnavailableContent
 
 Use a physical Android phone or iPhone plus something to scan (a printed barcode, or one displayed on a second screen) before concluding anything about camera behaviour.
 
+**Barcode generation works everywhere**, including the Android emulator and the iOS Simulator, because no camera is involved: `encodeBarcode`, `BarcodeImage`, `toSvg` and `toPng` behave exactly as on a phone. The demo app's **Generate** tab runs in both. To check that a generated code scans, show it on one device and scan it with `BarcodeScanner` on a physical phone.
+
 ---
 
 ## Third-party licensing and app size
@@ -533,17 +1245,29 @@ This library's own code is Apache-2.0 (see [LICENSE](../LICENSE)). Its dependenc
 - **OSS notices.** Apps shipping ML Kit and Play Services are expected to surface those SDKs' open-source notices in-app; the supported route is the [Play services OSS licences plugin](https://developers.google.com/android/guides/opensource).
 - **iOS pays none of this.** The iOS implementation uses only Apple system frameworks (AVFoundation, Vision, CoreGraphics, UIKit) — no ML Kit, no Play Services, and no Apple code redistributed in the published artifacts.
 
+### The barcode generator: ZXing-derived code
+
+- **The generator contains code ported from [ZXing](https://github.com/zxing/zxing)** ("Zebra Crossing", Apache-2.0), tag `zxing-3.5.4` plus the Aztec reference-grid fix from zxing/zxing#2116. The port lives in `scanner/src/commonMain/kotlin/com/mena97villalobos/scanner/encoding/` and is compiled into every published artifact, including `scannerKit.xcframework`. Each ported file keeps ZXing's copyright header and says what was changed.
+- **The Data Matrix and PDF417 encoders derive from Barcode4J.** `NOTICE` section 4 reproduces the Barcode4J notice that ZXing carries, as section 4(d) of the Apache License requires. If your app shows open-source notices, include this library's `NOTICE`.
+- **No ZXing binary is shipped.** `com.google.zxing:core` is used only by the library's tests, as a decoding oracle; CI fails if it reaches the published Android POM or Gradle module metadata.
+- **Trademark.** QR Code is a registered trademark of DENSO WAVE INCORPORATED.
+- **Size.** The generator adds classes to the library (an estimated few hundred KB before shrinking; the PDF417 codeword table and the high-level encoders are most of it) but no dependency. R8 can strip it from an Android app that never calls it.
+
 ---
 
 ## Privacy
 
 Camera frames are processed **entirely on-device**. The library performs no network I/O, transmits no image data, writes nothing to disk, and persists no decoded values. A decoded value goes to your `onBarcodeSelected` callback and nowhere else; everything that happens to it afterwards is your application's responsibility. See [SECURITY.md](../SECURITY.md) for the full threat model.
 
+Barcode generation is pure computation: it does no I/O. `BarcodeEncodingError.message` and `BarcodeMatrix.toString()` never contain the payload, so they are safe to log; the data-class `toString()` of an error is not, because it prints properties such as `InvalidCharacter.codePoint`.
+
 ---
 
 ## Limitations
 
-Known gaps in 2.0.0, stated here rather than silently omitted. None of these features exist:
+Known gaps, stated here rather than silently omitted. None of these features exist.
+
+Scanning:
 
 - **No continuous-detection callback.** Values leave the library only when the user taps a tooltip.
 - **No torch/flash control**, and no exposure, zoom or focus controls.
@@ -552,11 +1276,79 @@ Known gaps in 2.0.0, stated here rather than silently omitted. None of these fea
 - **No tooltip customization.** Size (`180.dp` wide), colours, corner radius and the single-line ellipsized value are fixed. The only slot you can style is `cameraUnavailableContent`.
 - **`bounds` is a centre point only** — no size, no corner points, no rotation angle.
 - **No still-image or gallery scanning.** Live camera only.
+
+Generation:
+
+- **No QR Kanji mode.** Japanese text is encoded as UTF-8 bytes, which is valid but takes about 1.85× the space.
+- **No mixed-segment optimisation.** QR uses one mode for the whole payload, and Data Matrix uses ZXing's look-ahead rather than the optimal (`MinimalEncoder`) search.
+- **No GS1 / FNC1** in any symbology (no GS1-128, GS1 DataMatrix or GS1 QR), and no Code 128 FNC4 for Latin-1 characters.
+- **No EAN/UPC add-ons** (EAN-2, EAN-5).
+- **No human-readable text** under linear barcodes. Draw `encodedContents` yourself.
+- **No ITF bearer bars**, and no ITF-14 check-digit validation.
+- **No DMRE** (Data Matrix rectangular extensions) and **no MicroPDF417**, Macro PDF417, Aztec runes or Structured Append.
+- **UPC-E needs the 7- or 8-digit form.** A 12-digit UPC-A is not compressed to UPC-E for you.
+- **Generation ships in the `scanner` artifact.** An Android app that only generates barcodes still merges the `CAMERA` permission and depends on ML Kit and CameraX.
+
+Both:
+
 - **No consumer ProGuard/R8 rules file** is shipped by this module. ML Kit and CameraX ship their own; if you hit an R8 issue, it is worth reporting.
-- **Swift cannot call the API directly** — the public surface is `@Composable` functions.
+- **Swift can call only the generator.** The scanner, `BarcodeImage` and every other `@Composable` function cannot be called from Swift; host them from Kotlin. Swift can call `encodeBarcode`, read the `BarcodeMatrix` and export it with `toPng()`/`toSvg()`.
 - **No Swift Package Manager or CocoaPods distribution**, and no Maven Central artifact. GitHub Packages with a token is the only Gradle channel.
 - **Android/iOS only.** No desktop, web, or plain-JVM targets.
 - **No instrumented test suite.** `scanner/src/androidDeviceTest/` is configured in the build but has no sources; camera behaviour is verified by hand on hardware.
+
+---
+
+## Upgrading to the next major
+
+**The toolchain goes up; existing code does not change.** No declaration was removed or renamed,
+so code written against 2.0.0 compiles unchanged. The release adds barcode generation (see
+[Generating barcodes](#generating-barcodes)), which is purely additive. What moves is the build an
+app needs to consume the library, because the library now builds with Android Gradle Plugin 9,
+Kotlin 2.4.20 and Compose Multiplatform 1.12.1.
+
+Android:
+
+- **`compileSdk` 37.** The AAR and several of its AndroidX dependencies (listed in
+  [Requirements](#requirements)) declare `minCompileSdk=37`, and AGP fails the build below it.
+- **AGP 9.1.0 or newer**, 9.1.1+ recommended (the first to officially support API 37). AGP 9.1
+  needs Gradle 9.3.1 or newer and JDK 17.
+- **Kotlin Gradle plugin 2.3.0 or newer.** AGP 9's built-in Kotlin defaults to KGP 2.2.10, which
+  cannot read the library's Kotlin 2.4 metadata. Put a newer KGP on the build classpath:
+
+```kotlin
+// Root build.gradle.kts
+buildscript {
+    dependencies {
+        classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.20")
+    }
+}
+```
+
+iOS and shared code:
+
+- **Kotlin 2.4.20 or newer.** The klibs are produced by 2.4.20, and an older Kotlin/Native
+  compiler cannot read them.
+- **Compose Multiplatform 1.12.1 or newer.** `runtime`, `ui` and `foundation` are `api`
+  dependencies.
+- **iOS 14.0 minimum, unchanged for the XCFramework.** `scannerKit.framework` still declares
+  `MinimumOSVersion 14.0`; Codabar still needs iOS 15. Kotlin 2.4 raised its own default to
+  iOS 15.0, so if your KMP app links the klibs into its own framework and must keep iOS 14,
+  add the override JetBrains documents:
+
+```kotlin
+kotlin {
+    targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>().configureEach {
+        binaries.configureEach {
+            freeCompilerArgs += "-Xoverride-konan-properties=minVersion.ios=14.0"
+        }
+    }
+}
+```
+
+If your app already builds with `compileSdk` 37, AGP 9.1+, Kotlin 2.4.20 and Compose
+Multiplatform 1.12.1, the upgrade is a version-number change and nothing else. The full list is
+in [CHANGELOG.md](../CHANGELOG.md).
 
 ---
 
@@ -627,25 +1419,38 @@ Behavioural changes worth knowing about when you upgrade: `formats` now takes ef
 scanner/src/
   commonMain/       Public API: BarcodeScanner, CameraPreview, BarcodeResult,
                     BarcodeFormat, BarcodeRect, CameraUnavailableReason,
-                    tooltip layout/collision logic, internal expect declarations
+                    tooltip layout/collision logic, internal expect declarations;
+                    the generator's public API: encodeBarcode, BarcodeMatrix, the options,
+                    BarcodeStyle, BarcodeImage, drawBarcode, toSvg, toPng
+    …/scanner/encoding/   The generator's internals (all internal, no platform code):
+                    Dispatch, TextBytes, OptionsValidation, SymbolDefaults,
+                    common/ (BitArray, Galois fields, Reed-Solomon), qrcode/, datamatrix/,
+                    aztec/, pdf417/, upcean/, linear/ (ported from ZXing 3.5.4),
+                    render/, raster/, png/ (layout, SVG, rasteriser, PNG writer)
   androidMain/      CameraX + ML Kit actuals, permission handling, preview-crop geometry
   iosMain/          AVFoundation + Vision actuals, permission handling, preview container view
   commonTest/       Shared unit tests (format subsets, filter normalization,
-                    result semantics, tooltip placement)
-  androidHostTest/  JVM-hosted tests (Android format mapping, FILL_CENTER geometry)
-  iosTest/          iOS unit tests (AVFoundation format mapping, UPC-A disambiguation)
+                    result semantics, tooltip placement); generator unit tests, ported
+                    ZXing tests and golden matrices, which run on the JVM and on iOS
+  androidHostTest/  JVM-hosted tests (Android format mapping, FILL_CENTER geometry);
+                    ZXing parity and decoding-oracle tests for the generator
+  iosTest/          iOS unit tests (AVFoundation format mapping, UPC-A disambiguation);
+                    Apple Vision decoding-oracle tests for the generator
 ```
 
-The public surface is entirely in `commonMain`. Platform code sits behind `internal expect`/`actual` (`PlatformBarcodeScanner`, `PlatformCameraPreview`) and never leaks into the common API.
+The public surface is entirely in `commonMain`. **Scanning** sits behind `internal expect`/`actual` (`PlatformBarcodeScanner`, `PlatformCameraPreview`), and platform code never leaks into the common API. **Generation** has no `expect`/`actual` at all: it is pure Kotlin in `commonMain`, so both platforms run the same code. `encodeBarcode` checks the input, turns text into bytes (`SymbolInput`, with an optional ECI) and hands it to one format encoder. Every encoder returns a `BarcodeMatrix` or throws an internal `EncodeFailure`, which becomes a `BarcodeEncodingResult.Failure`; any other exception becomes `Unexpected`, so the host app never crashes. The `encoding/` package does not reference camera code, so it can move to a separate artifact later without an API change. The decision and the alternatives are recorded in [docs/adr/0001-pure-kotlin-barcode-generation.md](../docs/adr/0001-pure-kotlin-barcode-generation.md).
+
+The generator is tested against two independent decoders: ZXing 3.5.4 (a test-only dependency of `androidHostTest`, also used for bit-exact comparison with ZXing's writers) and Apple Vision (in `iosTest`, on a booted simulator). The deliberate differences from ZXing, such as the Data Matrix 144×144 fix, are listed with their tests in the [ADR](../docs/adr/0001-pure-kotlin-barcode-generation.md#deliberate-deviations-from-zxing); [CHANGELOG.md](../CHANGELOG.md) lists the ones you will notice.
 
 Tests run as:
 
 ```shell
 ./gradlew :scanner:testAndroidHostTest      # commonTest + androidHostTest
 ./gradlew :scanner:iosSimulatorArm64Test    # commonTest + iosTest (macOS, Apple silicon)
+./gradlew :scanner:iosSimulatorArm64Test -Pscanner.iosSimulator=<UDID>   # same, on a booted simulator: Vision tests enforced
 ./gradlew :scanner:lint
 ```
 
 `scanner/src/androidDeviceTest/` is wired up in `build.gradle.kts` but currently contains no sources.
 
-For repository layout, contribution workflow and the release process, see [CONTRIBUTING.md](../CONTRIBUTING.md) and [.github/RELEASING.md](../.github/RELEASING.md).
+For repository layout, contribution workflow, the Vision oracle and the release process, see [CONTRIBUTING.md](../CONTRIBUTING.md) and [.github/RELEASING.md](../.github/RELEASING.md).

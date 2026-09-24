@@ -64,6 +64,9 @@ on-device**:
   nowhere else. What happens to them after that is your application's
   responsibility — including any privacy or retention obligations attached to what
   was scanned.
+- **Barcode generation does no I/O.** `encodeBarcode`, `BarcodeImage`, `toSvg` and
+  `toPng` compute in memory only, and their failure messages
+  (`BarcodeEncodingError.message`) never contain the payload being encoded.
 
 What the library **does** require:
 
@@ -95,8 +98,8 @@ always welcome as a normal issue or pull request.
 
 ### Out of scope
 
-- Vulnerabilities in the `composeApp` demo module. It is a demo, not a shipped
-  product, and it is not published.
+- Vulnerabilities in the demo app (`composeApp`, `androidApp`, `iosApp`). It is a
+  demo, not a shipped product, and it is not published as a library.
 - Anything requiring a rooted/jailbroken device or physical access with an
   unlocked screen.
 - The absence of an Android release signing configuration in this repository.

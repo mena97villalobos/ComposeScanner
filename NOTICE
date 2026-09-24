@@ -8,9 +8,10 @@ the Apache License, Version 2.0 (see the LICENSE file in this repository).
 THIRD-PARTY DEPENDENCIES
 ================================================================================
 
-ComposeScanner does not vendor third-party source code, but the published
-artifacts declare the dependencies listed below. Consumers resolve them
-transitively and are therefore bound by the corresponding licences.
+Apart from the source code listed in section 4, which is compiled into every
+published artifact, the published artifacts declare the dependencies listed
+below. Consumers resolve them transitively and are therefore bound by the
+corresponding licences.
 
 --------------------------------------------------------------------------------
 1. Apache License, Version 2.0
@@ -91,3 +92,31 @@ published artifacts:
 
 Use of these frameworks is governed by the Apple SDK and developer programme
 agreements that apply to the consuming application.
+
+--------------------------------------------------------------------------------
+4. Third-party source code included in this product (Apache License, Version 2.0)
+--------------------------------------------------------------------------------
+
+The barcode generator (scanner/src/commonMain/kotlin/com/mena97villalobos/scanner/encoding/)
+contains Kotlin code ported from ZXing ("Zebra Crossing"). It is compiled into every published
+artifact, including scannerKit.xcframework.
+
+ZXing — Copyright ZXing authors — https://github.com/zxing/zxing
+    Ported from tag zxing-3.5.4 (commit f651b0a0375676e47144f73397dddff8868b0e4c), plus the
+    Aztec reference-grid fix from commit 0cf4f20da5 (zxing/zxing#2116). Each ported file keeps
+    its original copyright notice and states the modifications made.
+
+The Data Matrix and PDF417 encoders derive from Barcode4J. ZXing's NOTICE carries the
+following notice, reproduced here as section 4(d) of the Apache License requires:
+
+  NOTICES FOR BARCODE4J
+  Barcode4J
+  Copyright 2002-2010 Jeremias Märki
+  Copyright 2005-2006 Dietmar Bürkle
+  Portions of this software were contributed under section 5 of the
+  Apache License. Contributors are listed under:
+  http://barcode4j.sourceforge.net/contributors.html
+
+com.google.zxing:core is used only by the library's tests and is not distributed.
+
+QR Code is a registered trademark of DENSO WAVE INCORPORATED.
