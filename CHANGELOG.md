@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-09-26
+
 Adds barcode and QR code generation, moves the build to Android Gradle Plugin 9 and updates
 every dependency to its newest stable release. The existing Kotlin API is unchanged: no public
 declaration was removed or renamed, and generation only adds new ones. The toolchain an app needs
@@ -398,7 +400,8 @@ Initial release.
 - API documentation, generated with Dokka and deployed to GitHub Pages.
 - CI for pull requests, and a release workflow publishing to GitHub Packages.
 
-[Unreleased]: https://github.com/mena97villalobos/ComposeScanner/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/mena97villalobos/ComposeScanner/compare/v3.0.0...HEAD
+[3.0.0]: https://github.com/mena97villalobos/ComposeScanner/compare/v2.0.0...v3.0.0
 [2.0.0]: https://github.com/mena97villalobos/ComposeScanner/compare/v1.1.0...v2.0.0
 [1.1.0]: https://github.com/mena97villalobos/ComposeScanner/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/mena97villalobos/ComposeScanner/compare/v1.0.0...v1.0.1
