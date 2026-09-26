@@ -18,9 +18,20 @@ androidx-core = "1.19.1"
 androidx-lifecycle = "2.11.0"
 androidx-testExt = "1.3.0"
 composeMultiplatform = "1.12.1"
+# scanner-generator's CONSUMER FLOOR, kept apart from the scanner's on purpose. The generator is
+# for apps and libraries that only draw barcodes, ComposeDesignSystem first (compileSdk 36, Compose
+# Multiplatform 1.11.1), so it compiles against the oldest Compose that has every API it uses, and
+# a consumer on that floor is never forced up to 1.12 (which demands compileSdk 37 and AGP 9.1).
+# `scanner` stays on 1.12.1, and Gradle resolves the generator's Compose up to it for scanner
+# consumers and scannerKit. Compose 1.11's AARs declare minCompileSdk=35 and
+# minAndroidGradlePluginVersion=8.6.0, so the generator's AAR declares 35 too instead of the build's
+# compileSdk. :generator-consumer fails CI if anything raises that floor. Raise these only together
+# with the floor, and say so in the CHANGELOG.
+generator-composeMultiplatform = "1.11.1"
+generator-minCompileSdk = "35"
 kotlin = "2.4.20"
-# Demo-app only. This alpha must never be referenced from the `scanner` module —
-# a published library may not drag a pre-release Compose artifact onto consumers.
+# Demo-app only. This alpha must never be referenced from the library modules (`scanner`,
+# `scanner-generator`) — a published library may not drag a pre-release Compose artifact onto consumers.
 # 1.12.0-alpha03 is the material3 release paired with Compose Multiplatform 1.12.x.
 # Do not take 1.13.0-alpha01: it depends on Compose 1.13.0-alpha01, which would put
 # the demo on alpha Compose while the library is built against 1.12. Move material3
@@ -68,8 +79,13 @@ androidx-camera-view = { group = "androidx.camera", name = "camera-view", versio
 mlkit-barcode-scanning = { group = "com.google.mlkit", name = "barcode-scanning", version.ref = "mlkit-barcode" }
 # Test-only: see the `zxing` version comment.
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
-# Test-only: runComposeUiTest for BarcodeImage in iosTest.
-compose-uiTest = { module = "org.jetbrains.compose.ui:ui-test", version.ref = "composeMultiplatform" }
+# scanner-generator only, on its own floor: see the `generator-composeMultiplatform` version comment.
+generator-compose-runtime = { module = "org.jetbrains.compose.runtime:runtime", version.ref = "generator-composeMultiplatform" }
+generator-compose-ui = { module = "org.jetbrains.compose.ui:ui", version.ref = "generator-composeMultiplatform" }
+generator-compose-foundation = { module = "org.jetbrains.compose.foundation:foundation", version.ref = "generator-composeMultiplatform" }
+# Test-only: runComposeUiTest for BarcodeImage in the generator's iosTest, on the generator's floor so
+# the tests run against the Compose a floor consumer gets.
+generator-compose-uiTest = { module = "org.jetbrains.compose.ui:ui-test", version.ref = "generator-composeMultiplatform" }
 
 [plugins]
 androidApplication = { id = "com.android.application", version.ref = "agp" }

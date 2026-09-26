@@ -10,7 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Adds barcode and QR code generation, moves the build to Android Gradle Plugin 9 and updates
 every dependency to its newest stable release. The existing Kotlin API is unchanged: no public
 declaration was removed or renamed, and generation only adds new ones. The toolchain an app needs
-to consume the library goes up, though, so this is a major version.
+to consume `scanner` goes up, though, and a KMP app whose own framework exports `scanner` to Swift
+must now export `scanner-generator` too, so this is a major version. Both are listed under
+"Changed: what apps using the library now need".
 
 ### Added
 
@@ -52,8 +54,19 @@ to consume the library goes up, though, so this is a major version.
 - **`com.mena97villalobos:scanner-generator`, a new artifact holding the generator**, for apps
   that draw barcodes but never scan. An Android app that depends on it alone merges no `CAMERA`
   permission and no camera feature, and gets no ML Kit, Play Services or CameraX: its only
-  dependencies are the Kotlin stdlib and Compose `runtime`, `ui` and `foundation` 1.12.1
+  dependencies are the Kotlin stdlib and Compose `runtime`, `ui` and `foundation` 1.11.1
   (`api`). See `docs/adr/0002-the-generator-is-its-own-artifact.md`.
+  - **Its consumer floor is lower than `scanner`'s**, on purpose, so that libraries with an older
+    floor (ComposeDesignSystem: compileSdk 36, Compose Multiplatform 1.11.1) can draw barcodes
+    without raising it: Compose Multiplatform **1.11.1** or newer and, on Android, `minSdk` 24,
+    `compileSdk` **35** or newer and, as far as AAR metadata goes, AGP **8.6** or newer. Its AAR
+    declares `minCompileSdk=35` and no AGP minimum; the Compose 1.11 AARs beneath it declare
+    `minCompileSdk=35` and `minAndroidGradlePluginVersion=8.6.0`. CI proves the compileSdk floor
+    with an app at compileSdk 35 (built with this repository's AGP 9). Kotlin: Kotlin Gradle
+    plugin 2.3.0 or newer on Android and desktop (`jvm`), whose classes carry Kotlin 2.4
+    metadata; Kotlin 2.4.20 or newer on iOS and the web (`wasmJs`), whose klibs are produced by
+    Kotlin 2.4.20 (Compose 1.11.1's own wasm klibs need only 2.3.20, so the Compose floor does
+    not imply this one). A `scanner` consumer resolves the generator's Compose up to 1.12.1.
   - It holds the whole generator (`encodeBarcode`, `BarcodeEncodingResult`, `BarcodeEncodingError`,
     `BarcodeMatrix`, `BarcodeOptions` and the per-format options, `BarcodeStyle`, `BarcodeImage`,
     `rememberBarcodePainter`, `drawBarcode`, `toSvg`, `toPng`, `toImageBitmap`) and
@@ -62,8 +75,15 @@ to consume the library goes up, though, so this is a major version.
   - `scanner` depends on it with `api`, at the same version, so code that uses the generator
     through `com.mena97villalobos:scanner` compiles unchanged. The `scannerKit` XCFramework
     exports it, so its Swift API is unchanged too. A KMP app that `export()`s `scanner` from its
-    own framework and wants the generator in Swift must also `export()` `scanner-generator`,
-    because `export` is not transitive.
+    own framework must also `export()` `scanner-generator`, because `export` is not transitive
+    and `BarcodeFormat` now lives there (see "Changed: what apps using the library now need").
+  - Its Gradle module metadata constrains `com.mena97villalobos:scanner` to its own version. The
+    constraint adds no dependency; in a graph that already holds `scanner` it lifts an older one
+    to match, so `BarcodeFormat` is never on the classpath twice.
+  - `NOTICE` and `LICENSE` ship inside its artifacts, as `META-INF/scanner-generator/NOTICE` and
+    `META-INF/scanner-generator/LICENSE` in the desktop jar, in the Android AAR's `classes.jar`
+    and in the `-sources` jar of every target, and at the root of `scannerKit.xcframework.zip`:
+    the ZXing port must carry ZXing's notice (section 4(d) of the Apache License).
   - Targets: Android (`minSdk` 24), `iosArm64` and `iosSimulatorArm64`, like `scanner`, plus
     desktop (`jvm`) and the web (`wasmJs`), which the scanner does not have. The published
     modules are `scanner-generator`, `-android`, `-iosarm64`, `-iossimulatorarm64`, `-jvm` and
@@ -95,12 +115,18 @@ to consume the library goes up, though, so this is a major version.
     and compiles both library modules. The generator's `commonTest` also runs on the desktop JVM
     and compiles for wasm (it is not run there: Compose's Skia runtime loads only in a browser,
     and no browser test runner is provisioned).
-  - A new "Generator stays camera-free" step fails if `scanner-generator`'s Android POM or module
-    metadata names CameraX or ML Kit, or if its AAR's manifest declares a permission or a
-    feature.
-  - The release publishes both modules in one Gradle invocation, checks both for an
-    already-published version, and deploys one API reference for both (Dokka, aggregated at the
-    root project; the scanner's module is now titled `scanner` in it rather than `scannerKit`).
+  - `:generator-consumer`, a new unpublished module, is an Android app that depends on
+    `scanner-generator` alone and compiles against compileSdk 35. A new "Generator consumer floor"
+    step fails if AGP's AAR metadata check rejects it, that is, if anything in the generator's
+    graph asks for a higher compileSdk. A new "Generator stays camera-free" step fails if its
+    resolved runtime classpath holds CameraX, ML Kit or Play Services, if its merged manifest
+    gains the camera permission or a camera feature, or if the generator's own AAR manifest
+    declares a permission or a feature.
+  - The release publishes both modules in one Gradle invocation and deploys one API reference for
+    both (Dokka, aggregated at the root project; the scanner's module is now titled `scanner` in
+    it rather than `scannerKit`). Its duplicate-version guard checks all ten published packages
+    instead of each module's root and Android packages only, and merges every page of the Packages API before
+    testing, so a hit on one page can no longer be hidden by a miss on the next.
   - The Linux `check` job fails if `com.google.zxing` reaches either module's published Android
     POM or Gradle module metadata. ZXing is only the tests' decoding oracle.
   - The macOS `test-ios` job, and the release workflow's iOS tests, boot an iOS simulator and
@@ -108,6 +134,26 @@ to consume the library goes up, though, so this is a major version.
     than skipped.
 
 ### Changed: what apps using the library now need
+
+- **Swift, through your own KMP framework: export `scanner-generator` too.** `BarcodeFormat`
+  moved to `scanner-generator` (same package), and `export` is not transitive. A framework that
+  `export()`s only `scanner` still contains the type, because `BarcodeResult.format` uses it, but
+  Swift sees it under a module prefix (`Scanner_generatorBarcodeFormat`), so Swift that names
+  `BarcodeFormat` (a type annotation, `BarcodeFormat.qrCode`, `BarcodeFormat.companion`) stops
+  compiling. Implicit members such as `result.format == .qrCode` still compile. Add
+  `export("com.mena97villalobos:scanner-generator:<version>")` next to the `scanner` export,
+  with a matching `api(...)` dependency, even if the app only scans. The `scannerKit`
+  XCFramework already exports both, so its users change nothing.
+- **Keep `scanner` and `scanner-generator` at one version.** `BarcodeFormat` was in `scanner` up
+  to 2.0.0 and is in `scanner-generator` from this release. If an app on `scanner` 2.0.0 or older
+  gets `scanner-generator` from another library, Gradle now resolves `scanner` up to the
+  generator's version (the generator's metadata constrains it), and with it the requirements
+  below; without that, Android would fail with a duplicate `BarcodeFormat` class. Upgrade
+  `scanner` deliberately when you add anything that uses the generator. A `strictly` 2.x pin on
+  `scanner` fails resolution instead, and a Maven build must align the two by hand.
+
+The Android, Kotlin and Compose requirements below are `scanner`'s. `scanner-generator` alone asks
+for less: see its entry under Added.
 
 - **Android: `compileSdk` 37 or newer, and AGP 9.1.0 or newer (9.1.1+ recommended).** Before,
   this was `compileSdk` 36 and AGP 8.9.1. The library's dependencies impose it, and so does
@@ -135,7 +181,7 @@ to consume the library goes up, though, so this is a major version.
 - **iOS: Kotlin 2.4.20 or newer.** The iOS klibs are produced by Kotlin 2.4.20, and an older
   Kotlin/Native compiler cannot read them. Before, this was 2.3.21.
 - **Compose Multiplatform 1.12.1 or newer.** `runtime`, `ui` and `foundation` 1.12.1 are
-  `api` dependencies.
+  `api` dependencies of `scanner` (`scanner-generator` alone: 1.11.1).
 - **iOS deployment target.** The `scannerKit` XCFramework still declares
   `MinimumOSVersion 14.0`: Kotlin 2.4 raised the Kotlin/Native default to iOS 15.0, and the
   build pins the scanner's own binaries back to 14.0. That pin does not reach Gradle/KMP
@@ -163,7 +209,9 @@ to consume the library goes up, though, so this is a major version.
 - Android Gradle Plugin 8.11.2 -> 9.4.1, and Gradle 8.14.3 -> 9.7.1. The wrapper now pins
   the distribution's SHA-256.
 - Kotlin 2.3.21 -> 2.4.20.
-- Compose Multiplatform 1.11.1 -> 1.12.1.
+- Compose Multiplatform 1.11.1 -> 1.12.1 for `scanner` and the demo. `scanner-generator` is
+  compiled against 1.11.1, its consumer floor (`generator-composeMultiplatform` in the version
+  catalog).
 - `compileSdk` 36 -> 37. The demo app's `targetSdk` goes from 36 to 37.
 - `androidx.lifecycle` (JetBrains) 2.10.0 -> 2.11.0, `androidx.core` 1.18.0 -> 1.19.1 and
   CameraX 1.5.1 -> 1.6.2.

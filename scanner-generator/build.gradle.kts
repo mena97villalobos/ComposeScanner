@@ -18,6 +18,20 @@ plugins {
 // Group, version, the POM's shared metadata, the GitHub Packages repository, the -javadoc jar and
 // the SNAPSHOT guard come from the root build script, the same for every published module.
 
+// NOTICE and LICENSE travel inside the published artifacts, not only in the repository: the encoders
+// are a derivative of ZXing (Apache-2.0), and section 4(d) of the licence requires ZXing's NOTICE
+// (the Barcode4J notice, reproduced in ours) to accompany every redistribution. They land in the jvm
+// jar, in the Android AAR's classes.jar and in the -sources jar of every publication, the klib targets
+// included. The path is module-specific, so they cannot collide with another library's copy in an APK
+// or a desktop uber-jar (AGP's packaging drops a bare META-INF/NOTICE anyway).
+val legalNotices = tasks.register<Sync>("legalNotices") {
+    description = "Copies NOTICE and LICENSE to META-INF/scanner-generator for the published jars."
+    from(files(rootDir.resolve("NOTICE"), rootDir.resolve("LICENSE"))) {
+        into("META-INF/scanner-generator")
+    }
+    into(layout.buildDirectory.dir("generated/legal"))
+}
+
 kotlin {
 
     android {
@@ -25,6 +39,13 @@ kotlin {
         namespace = "com.mena97villalobos.scanner.generator"
         compileSdk = libs.versions.android.compileSdk.get().toInt()
         minSdk = libs.versions.android.minSdk.get().toInt()
+
+        // What the AAR asks a consumer to compile against. Set explicitly: AGP 9 otherwise copies
+        // compileSdk (37) into it, which would hand every consumer the scanner's floor. 35 is what the
+        // Compose 1.11 AARs underneath already demand (see `generator-composeMultiplatform`).
+        aarMetadata {
+            minCompileSdk = libs.versions.generator.minCompileSdk.get().toInt()
+        }
 
         // 11, as in `scanner`: the published bytecode must not depend on the JDK running the build.
         compilerOptions {
@@ -69,10 +90,11 @@ kotlin {
             dependencies {
                 implementation(libs.kotlin.stdlib)
                 // api(): @Composable, Modifier, Dp, Color and Size appear in the public signatures, so
-                // consumers need them on their compile classpath.
-                api(libs.compose.runtime)
-                api(libs.compose.ui)
-                api(libs.compose.foundation)
+                // consumers need them on their compile classpath. The generator's own Compose version,
+                // lower than the scanner's: see `generator-composeMultiplatform` in the catalog.
+                api(libs.generator.compose.runtime)
+                api(libs.generator.compose.ui)
+                api(libs.generator.compose.foundation)
             }
         }
 
@@ -80,6 +102,14 @@ kotlin {
             dependencies {
                 implementation(libs.kotlin.test)
             }
+        }
+
+        // The two targets whose main artifact is a jar; see `legalNotices`.
+        jvmMain {
+            resources.srcDir(legalNotices)
+        }
+        androidMain {
+            resources.srcDir(legalNotices)
         }
 
         // The test-only oracle and parity reference. ZXing never reaches a main source set or a
@@ -93,8 +123,24 @@ kotlin {
         iosTest {
             dependencies {
                 // runComposeUiTest for BarcodeImage. Test-only.
-                implementation(libs.compose.uiTest)
+                implementation(libs.generator.compose.uiTest)
             }
+        }
+    }
+}
+
+// BarcodeFormat was in `scanner` up to 2.0.0 and is in this artifact from 3.0.0. An app on an older
+// `scanner` that also gets this generator (from a library that draws tickets, say) would have the class
+// twice: a duplicate-class failure on Android, two klibs defining it on iOS. This constraint makes any
+// graph that holds both lift `scanner` to this generator's version. It adds no dependency, so a graph
+// without `scanner` (a draw-only app, every jvm and wasm consumer) is unaffected. A constraint rather
+// than a shared capability: `scanner` depends on this module, so a capability both declare would make
+// every scanner graph conflict with itself. KMP source-set blocks have no constraints { }, hence the
+// configuration name.
+dependencies {
+    constraints {
+        add("commonMainApi", "$group:scanner:$version") {
+            because("BarcodeFormat moved from scanner to scanner-generator in 3.0.0; the two must match")
         }
     }
 }
@@ -130,6 +176,21 @@ if (iosTestSimulator.isPresent) {
         executable(stageIosTestBinary.map { File(it.destinationDir, "test.kexe") })
     }
 }
+
+// The Compose Gradle plugin checks every target's resolved Compose against its own version, the
+// scanner's 1.12.1, and warns on each one here, where 1.11.1 is deliberate. Its task type is internal,
+// so the check cannot be pointed at the generator's version; it is switched off in this module only.
+// :generator-consumer guards the floor instead.
+tasks.matching { it.name.endsWith("ComposeLibrariesCompatibility") }.configureEach {
+    enabled = false
+}
+
+// The iOS and wasm publications ship klibs, not jars, so every publication's -sources jar carries the
+// notices too. KGP registers those tasks as org.gradle.jvm.tasks.Jar, which the DSL's default `Jar`
+// (a subclass) does not match.
+tasks.withType<org.gradle.jvm.tasks.Jar>()
+    .matching { it.name == "sourcesJar" || it.name.endsWith("SourcesJar") }
+    .configureEach { from(legalNotices) }
 
 dokka {
     moduleName.set("scanner-generator")

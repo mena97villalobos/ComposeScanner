@@ -307,10 +307,14 @@ jobs:
       - name: Assemble release XCFramework
         run: ./gradlew :scanner:assembleScannerKitXCFramework
 
+      # NOTICE and LICENSE go into the zip next to the framework: it contains the ZXing-derived
+      # encoders, and section 4(d) of the Apache License requires ZXing's notice to travel with them.
       - name: Zip XCFramework
         run: |
           cd scanner/build/XCFrameworks/release
           zip -r "$GITHUB_WORKSPACE/scannerKit.xcframework.zip" scannerKit.xcframework
+          cd "$GITHUB_WORKSPACE"
+          zip "$GITHUB_WORKSPACE/scannerKit.xcframework.zip" NOTICE LICENSE
 
       # `gh release upload` rather than action-gh-release: it targets the draft
       # by tag without having to restate draft:true (which the action would

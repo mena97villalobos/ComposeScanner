@@ -239,7 +239,7 @@ implementation("com.mena97villalobos:scanner-generator:<version>")
 
 | Asset | What it is |
 |---|---|
-| `scannerKit.xcframework.zip` | The iOS XCFramework, for consumers not using Gradle/KMP |
+| `scannerKit.xcframework.zip` | The iOS XCFramework, for consumers not using Gradle/KMP, with `NOTICE` and `LICENSE` beside it (it contains the ZXing-derived encoders) |
 | `scannerKit-docs-<version>.zip` | The Dokka HTML API reference of both modules (also live on GitHub Pages) |
 | `composescanner-demo-<version>-debug.apk` | The demo app |
 

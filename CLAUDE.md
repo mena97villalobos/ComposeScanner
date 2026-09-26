@@ -12,6 +12,7 @@ Build a **Kotlin Multiplatform scanner library** (barcode scanner, QR code scann
 | `scanner/` | The scanner — camera, ML Kit, AVFoundation/Vision; published as `com.mena97villalobos:scanner`. Depends on `scanner-generator` with `api()`, and its `scannerKit` XCFramework `export()`s it, so scanner consumers and Swift callers get the generator unchanged. |
 | `composeApp/` | Demo app UI shared by Android and iOS (`App()`), a KMP library that also builds the iOS `ComposeApp` framework. Shows library usage; not the library itself. |
 | `androidApp/` | Android entry point of the demo (`MainActivity`, manifest, launcher icons). AGP 9 does not allow an Android application and KMP in one module. |
+| `generator-consumer/` | CI fixture, never published: an empty Android app that depends on `scanner-generator` alone at the generator's `compileSdk` floor. CI reads its AAR metadata check, runtime classpath and merged manifest. |
 | `iosApp/` | Xcode wrapper for the iOS demo app. |
 
 ### Source Set Layout (scanner module)
@@ -64,8 +65,12 @@ a test-only oracle in `androidHostTest`; Apple Vision is the oracle in `iosTest`
 - Android minSdk is **24**; do not use APIs below that level in `androidMain`.
 - The iOS XCFramework is named **`scannerKit`**; do not rename it.
 - `scanner-generator` must never gain a camera, ML Kit or permission dependency, or an Android
-  manifest: CI fails if its POM names CameraX or ML Kit, or its AAR declares a permission. Keep
-  `scanner`'s dependency on it `api()` and scannerKit's `export()` of it (ADR 0002).
+  manifest: CI fails if `generator-consumer` resolves CameraX, ML Kit or Play Services or merges a
+  camera permission or feature, or if the generator's AAR declares a permission. Keep `scanner`'s
+  dependency on it `api()` and scannerKit's `export()` of it (ADR 0002).
+- `scanner-generator` keeps its own, lower consumer floor: its Compose dependencies use the
+  `generator-*` catalog entries (Compose Multiplatform 1.11.1, `minCompileSdk` 35), never the
+  scanner's. The catalog comment on `generator-composeMultiplatform` says when that floor may move.
 
 ### Documentation Requirements (scanner and scanner-generator modules)
 

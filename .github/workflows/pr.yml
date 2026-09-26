@@ -82,24 +82,40 @@ jobs:
             fi
           done
 
+      # scanner-generator's consumer floor is lower than the scanner's on purpose: Compose
+      # Multiplatform 1.11.1 and compileSdk 35 (see `generator-composeMultiplatform` in the version
+      # catalog). :generator-consumer is an app compiled against exactly that compileSdk that depends
+      # on the generator alone. AGP fails its AAR metadata check if the generator, or anything the
+      # generator pulls in, asks for a higher compileSdk: a Compose bump, a new dependency, or the
+      # AAR's own minCompileSdk.
+      - name: Generator consumer floor
+        run: ./gradlew :generator-consumer:checkDebugAarMetadata
+
       # The reason scanner-generator exists: an app that only draws barcodes must not inherit the
-      # scanner's camera stack or its CAMERA permission. Fail if the generator's Android POM or
-      # module metadata names CameraX or ML Kit, or if its AAR's manifest declares a permission or
-      # a hardware feature (the manifest merger would hand either to every consuming app).
+      # scanner's camera stack or its CAMERA permission. :generator-consumer is such an app. Fail if
+      # its resolved runtime classpath, transitives included, holds CameraX, ML Kit or Play
+      # Services; if its merged manifest gains the camera permission or a camera feature; or if the
+      # generator's own AAR manifest declares any permission or feature. (Compose's own dependencies
+      # add an app-scoped DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION and a DUMP-guarded receiver to
+      # the merged manifest, so that one is checked for camera entries only.)
       - name: Generator stays camera-free
         run: |
-          ./gradlew \
-            :scanner-generator:generatePomFileForAndroidPublication \
-            :scanner-generator:generateMetadataFileForAndroidPublication \
-            :scanner-generator:bundleAndroidMainAar
-          pom=scanner-generator/build/publications/android/pom-default.xml
-          meta=scanner-generator/build/publications/android/module.json
+          deps="$RUNNER_TEMP/generator-consumer-runtime-classpath.txt"
+          ./gradlew -q :generator-consumer:dependencies --configuration debugRuntimeClasspath > "$deps"
+          ./gradlew :generator-consumer:processDebugMainManifest :scanner-generator:bundleAndroidMainAar
+          merged=generator-consumer/build/intermediates/merged_manifest/debug/processDebugMainManifest/AndroidManifest.xml
           aar=scanner-generator/build/outputs/aar/scanner-generator.aar
-          test -s "$pom"
-          test -s "$meta"
+          test -s "$merged"
           test -s "$aar"
-          if grep -Eq "androidx\.camera|com\.google\.mlkit" "$pom" "$meta"; then
-            echo "::error::scanner-generator's Android POM or module metadata names CameraX or ML Kit; it must stay camera-free."
+          # Guards against grepping an empty or wrong report.
+          grep -q "project ':scanner-generator'" "$deps"
+          if grep -Eq "androidx\.camera|com\.google\.mlkit|com\.google\.android\.gms" "$deps"; then
+            echo "::error::An app depending only on scanner-generator resolves CameraX, ML Kit or Play Services; the generator must stay camera-free."
+            grep -E "androidx\.camera|com\.google\.mlkit|com\.google\.android\.gms" "$deps"
+            exit 1
+          fi
+          if grep -Eq "android\.permission\.CAMERA|android\.hardware\.camera" "$merged"; then
+            echo "::error::An app depending only on scanner-generator merges the camera permission or a camera feature."
             exit 1
           fi
           manifest=$(unzip -p "$aar" AndroidManifest.xml)

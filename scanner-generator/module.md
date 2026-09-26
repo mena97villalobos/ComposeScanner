@@ -47,17 +47,25 @@ which requires a personal access token with the `read:packages` scope even thoug
 public. The declarations are in the package `com.mena97villalobos.scanner` in both artifacts, so
 moving between them changes no import.
 
-Swift reaches the generator through the `scannerKit` XCFramework, which exports this module. The
-per-format input rules, character sets and ECI, scan-reliability guidance and the Swift names are in
-the [library README](https://github.com/mena97villalobos/ComposeScanner/blob/main/scanner/README.md#generating-barcodes).
+Its consumer floor is lower than the scanner's: Compose Multiplatform 1.11.1 or newer and, on
+Android, `minSdk` 24 and `compileSdk` 35 or newer. Kotlin 2.4.20 or newer reads its iOS and wasm
+klibs, and Kotlin Gradle plugin 2.3.0 or newer its Android and desktop classes. The full table is
+under [Requirements](https://github.com/mena97villalobos/ComposeScanner/blob/main/scanner/README.md#requirements-of-scanner-generator-alone).
+If a graph holds both artifacts, Gradle keeps them at one version.
+
+Swift reaches the generator through the `scannerKit` XCFramework, which exports this module. A KMP
+app whose own framework exports `scanner` must export this module too, or Swift sees `BarcodeFormat`
+under a module-prefixed name. The per-format input rules, character sets and ECI, scan-reliability
+guidance and the Swift names are in the
+[library README](https://github.com/mena97villalobos/ComposeScanner/blob/main/scanner/README.md#generating-barcodes).
 
 ## Further reading
 
 - [Design decision: a Kotlin port of ZXing](https://github.com/mena97villalobos/ComposeScanner/blob/main/docs/adr/0001-pure-kotlin-barcode-generation.md)
 - [Design decision: the generator is its own artifact](https://github.com/mena97villalobos/ComposeScanner/blob/main/docs/adr/0002-the-generator-is-its-own-artifact.md)
 - [Third-party licensing](https://github.com/mena97villalobos/ComposeScanner/blob/main/NOTICE) — the
-  generator contains code ported from ZXing (Apache-2.0). QR Code is a registered trademark of DENSO
-  WAVE INCORPORATED.
+  generator contains code ported from ZXing (Apache-2.0); the artifacts carry `NOTICE` and `LICENSE`
+  under `META-INF/scanner-generator/`. QR Code is a registered trademark of DENSO WAVE INCORPORATED.
 
 # Package com.mena97villalobos.scanner
 

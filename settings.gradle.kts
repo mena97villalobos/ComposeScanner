@@ -32,3 +32,5 @@ include(":androidApp")
 include(":composeApp")
 include(":scanner-generator")
 include(":scanner")
+// CI fixture: an Android app on scanner-generator's consumer floor. Not published. See its build script.
+include(":generator-consumer")

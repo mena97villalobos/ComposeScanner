@@ -70,6 +70,7 @@ ComposeScanner/
 ├── scanner/           ← THE LIBRARY, scanning half: camera, ML Kit, AVFoundation/Vision.
 ├── composeApp/        ← Demo app UI, shared by Android and iOS. Exercises the library; not shipped.
 ├── androidApp/        ← Android entry point of the demo app (MainActivity, manifest, icons).
+├── generator-consumer/← CI fixture: an empty app on the generator's floor. Never published.
 └── iosApp/            ← Xcode wrapper project for the iOS demo app.
 ```
 
@@ -78,7 +79,9 @@ ComposeScanner/
   package. Published as `com.mena97villalobos:scanner-generator`, for Android, iOS, desktop (`jvm`)
   and the web (`wasmJs`). It has **no camera dependency and no Android manifest**, so an app that
   only draws barcodes does not inherit the `CAMERA` permission, ML Kit or CameraX; CI checks both.
-  Never add a platform camera or scanning dependency here.
+  Never add a platform camera or scanning dependency here. Its consumer floor is lower than the
+  scanner's (Compose Multiplatform 1.11.1, `compileSdk` 35) and comes from the `generator-*` entries
+  of the version catalog; keep its Compose dependencies on those.
 - **`scanner/`** — all scanner logic lives here. Published as `com.mena97villalobos:scanner`. It
   depends on `scanner-generator` with `api()`, and its `scannerKit` XCFramework `export()`s it, so
   scanner consumers and Swift callers get the generator as if it lived here. Public API changes
@@ -91,6 +94,10 @@ ComposeScanner/
 - **`androidApp/`** — the Android application that hosts `App()`. It is separate
   from `composeApp` because AGP 9 does not allow the Android application plugin and
   the Kotlin Multiplatform plugin in the same module.
+- **`generator-consumer/`** — an Android app with no sources that depends on `scanner-generator`
+  alone and compiles against the generator's `compileSdk` floor. It exists for CI: its AAR metadata
+  check, runtime classpath and merged manifest are what a draw-only app gets. It is not published
+  and not a demo.
 - **`iosApp/`** — the Xcode project that hosts the iOS demo. Open
   `iosApp/iosApp.xcodeproj` to run on an iPhone.
 
@@ -192,12 +199,16 @@ in `commonMain`/`iosMain` on any machine:
 4. **ZXing stays test-only:** generates both modules' Android POM and Gradle module metadata, then
    fails if `com.google.zxing` appears in `<module>/build/publications/android/pom-default.xml` or
    `module.json`. ZXing is only the generator's test oracle and must never reach consumers.
-5. **The generator stays camera-free:** fails if `scanner-generator`'s Android POM or module
-   metadata names CameraX or ML Kit, or if its AAR's manifest declares any `uses-permission` or
-   `uses-feature`. A draw-only app must never inherit them.
-6. `./gradlew :scanner-generator:compileKotlinIosArm64 … :scanner:compileTestKotlinIosSimulatorArm64`
+5. **The generator's consumer floor:** `./gradlew :generator-consumer:checkDebugAarMetadata` fails
+   if anything in the generator's dependency graph asks for a higher `compileSdk` than the
+   generator's floor, 35.
+6. **The generator stays camera-free:** fails if `generator-consumer`'s resolved
+   `debugRuntimeClasspath` holds CameraX, ML Kit or Play Services, if its merged manifest has the
+   camera permission or a camera feature, or if `scanner-generator`'s own AAR manifest declares
+   any `uses-permission` or `uses-feature`. A draw-only app must never inherit them.
+7. `./gradlew :scanner-generator:compileKotlinIosArm64 … :scanner:compileTestKotlinIosSimulatorArm64`
    (main and test sources of both modules)
-7. `./gradlew :androidApp:assembleDebug`
+8. `./gradlew :androidApp:assembleDebug`
 
 …and a macOS `test-ios` job, because linking and running the iOS tests needs an
 Apple toolchain. It:

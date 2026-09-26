@@ -127,4 +127,9 @@ following notice, reproduced here as section 4(d) of the Apache License requires
 
 com.google.zxing:core is used only by the library's tests and is not distributed.
 
+This NOTICE and the LICENSE travel with the code they cover: the scanner-generator
+artifacts carry both as META-INF/scanner-generator/NOTICE and
+META-INF/scanner-generator/LICENSE (in the desktop jar, the Android AAR's classes.jar
+and every -sources jar), and scannerKit.xcframework.zip carries both at its root.
+
 QR Code is a registered trademark of DENSO WAVE INCORPORATED.

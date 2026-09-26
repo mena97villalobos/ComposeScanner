@@ -54,9 +54,11 @@ the web (wasmJs). It is new in the next major release (see `[Unreleased]` in
 | iOS | `iosArm64`, `iosSimulatorArm64` | AVFoundation `AVCaptureSession` | `AVCaptureMetadataOutput`, plus Vision for Codabar |
 | Desktop (JVM), web (wasmJs) | `scanner-generator` only | — | — (generation only) |
 
-Built with Kotlin 2.4.20 and Compose Multiplatform 1.12.1. Kotlin 2.4 raised the Kotlin/Native
-default deployment target to iOS 15.0; the build pins it back so the produced `scannerKit.framework`
-keeps declaring **iOS 14.0**. Codabar additionally needs iOS 15, where `VNBarcodeSymbologyCodabar`
+Built with Kotlin 2.4.20 and Compose Multiplatform 1.12.1. `scanner-generator` is compiled against
+Compose Multiplatform 1.11.1 instead, so a draw-only app needs less than the table above (see
+[its requirements](scanner/README.md#requirements-of-scanner-generator-alone)). Kotlin 2.4 raised
+the Kotlin/Native default deployment target to iOS 15.0; the build pins it back so the produced
+`scannerKit.framework` keeps declaring **iOS 14.0**. Codabar additionally needs iOS 15, where `VNBarcodeSymbologyCodabar`
 was introduced.
 The bundled demo Xcode project targets iOS 18.2, so 14.x/15.x are the declared floor rather than a
 tested configuration.
@@ -124,9 +126,12 @@ the rest of the generator, in the same package `com.mena97villalobos.scanner`, w
 standard library and Compose `runtime`, `ui` and `foundation` as dependencies: no CameraX, no ML Kit,
 and no `CAMERA` permission in your merged manifest. It targets Android, `iosArm64`,
 `iosSimulatorArm64`, desktop (`jvm`) and the web (`wasmJs`); Gradle resolves it to
-`scanner-generator-android`, `-iosarm64`, `-iossimulatorarm64`, `-jvm` or `-wasm-js`.
+`scanner-generator-android`, `-iosarm64`, `-iossimulatorarm64`, `-jvm` or `-wasm-js`. It asks less
+of your build than `scanner` does: Compose Multiplatform 1.11.1 or newer and, on Android,
+`compileSdk` 35 or newer (`scanner` needs 1.12.1 and `compileSdk` 37).
 `com.mena97villalobos:scanner` depends on it with `api`, so a scanner consumer has the generator
-already and needs no second line.
+already and needs no second line. If you have both, Gradle keeps them at one version: the generator
+lifts an older `scanner` to its own version.
 
 ### iOS
 
@@ -148,10 +153,12 @@ kotlin {
 }
 ```
 
-From the next major release, the generator's Swift API (`encodeBarcode`, `toPng`, `toSvg`) comes
-from `scanner-generator`, and `export` is not transitive: to call it from Swift through your own
-framework, also `export("com.mena97villalobos:scanner-generator:<version>")` and declare it as an
-`api` dependency. The `scannerKit` XCFramework already exports both.
+From the next major release, `BarcodeFormat` and the generator's Swift API (`encodeBarcode`,
+`toPng`, `toSvg`) come from `scanner-generator`, and `export` is not transitive. A framework that
+exports `scanner` must also `export("com.mena97villalobos:scanner-generator:<version>")`, with a
+matching `api` dependency, **even if it only scans**: without it Swift sees `BarcodeFormat` (from
+`BarcodeResult.format`) under a module-prefixed name, and Swift that names the type stops
+compiling. The `scannerKit` XCFramework already exports both.
 
 For a non-Gradle iOS project, every [GitHub Release](https://github.com/mena97villalobos/ComposeScanner/releases)
 attaches `scannerKit.xcframework.zip`. Download it, unzip it, and drag `scannerKit.xcframework`
