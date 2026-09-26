@@ -25,8 +25,10 @@ composeMultiplatform = "1.12.1"
 # `scanner` stays on 1.12.1, and Gradle resolves the generator's Compose up to it for scanner
 # consumers and scannerKit. Compose 1.11's AARs declare minCompileSdk=35 and
 # minAndroidGradlePluginVersion=8.6.0, so the generator's AAR declares 35 too instead of the build's
-# compileSdk. :generator-consumer fails CI if anything raises that floor. Raise these only together
-# with the floor, and say so in the CHANGELOG.
+# compileSdk. :generator-consumer compiles against the promised floor, 35, as a literal of its own, so
+# CI fails if anything raises the AAR's floor above it, this key included. Raising the floor is a
+# consumer-visible break: update that literal, the CHANGELOG, scanner/README.md's Requirements, ADR 0002
+# and scanner-generator/module.md together.
 generator-composeMultiplatform = "1.11.1"
 generator-minCompileSdk = "35"
 kotlin = "2.4.20"

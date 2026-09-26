@@ -92,11 +92,12 @@ We checked before deciding:
   its `-sources` jars and `scannerKit.xcframework.zip`, because the ZXing port must carry ZXing's
   notice (section 4(d) of the Apache License).
 - **Enforced.** `:generator-consumer` is an Android app, never published, that depends on
-  `scanner-generator` alone and compiles against compileSdk 35. CI fails if AGP's AAR metadata
-  check rejects it (anything in the generator's graph asking for a higher compileSdk), if its
-  resolved runtime classpath holds CameraX, ML Kit or Play Services, if its merged manifest gains
-  the camera permission or a camera feature, or if the generator's own AAR manifest declares any
-  permission or feature.
+  `scanner-generator` alone and compiles against compileSdk 35, a literal in its own build script
+  (the promise the documentation makes), not the catalog key that sets the AAR's floor. CI fails if
+  AGP's AAR metadata check rejects it (anything in the generator's graph asking for a higher
+  compileSdk, that key included), if its resolved runtime classpath holds CameraX, ML Kit or Play
+  Services, if its merged manifest gains the camera permission or a camera feature, or if the
+  generator's own AAR manifest declares any permission or feature.
 
 ## Alternatives rejected
 

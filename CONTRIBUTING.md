@@ -201,7 +201,7 @@ in `commonMain`/`iosMain` on any machine:
    `module.json`. ZXing is only the generator's test oracle and must never reach consumers.
 5. **The generator's consumer floor:** `./gradlew :generator-consumer:checkDebugAarMetadata` fails
    if anything in the generator's dependency graph asks for a higher `compileSdk` than the
-   generator's floor, 35.
+   promised floor, 35 (a literal in `generator-consumer/build.gradle.kts`, not the catalog key).
 6. **The generator stays camera-free:** fails if `generator-consumer`'s resolved
    `debugRuntimeClasspath` holds CameraX, ML Kit or Play Services, if its merged manifest has the
    camera permission or a camera feature, or if `scanner-generator`'s own AAR manifest declares

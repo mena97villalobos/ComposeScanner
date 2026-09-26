@@ -100,7 +100,7 @@ The generator keeps a lower consumer floor than the scanner on purpose, so an ap
 |---|---|---|
 | Compose Multiplatform | **1.11.1** or newer | `runtime`, `ui` and `foundation` 1.11.1 are `api` dependencies; the generator uses nothing newer |
 | Android `minSdk` | **24** | declared in `scanner-generator/build.gradle.kts` |
-| Android `compileSdk` of the **consumer** | **35** or newer | the AAR declares `minCompileSdk=35`, and so do the Compose 1.11 AARs it pulls in (`ui-android`, `foundation-android` and others) and `androidx.core:core:1.16.0`. CI builds an app at compileSdk 35 that depends on the generator alone and fails if anything asks for more |
+| Android `compileSdk` of the **consumer** | **35** or newer | the AAR declares `minCompileSdk=35`, and so do the Compose 1.11 AARs it pulls in (`ui-android`, `foundation-android` and others) and `androidx.core:core:1.16.0`. CI builds an app pinned to compileSdk 35 that depends on the generator alone, and fails if the generator or anything it pulls in asks for more; moving that pin is a deliberate floor change |
 | Android Gradle Plugin of the **consumer** | **8.6** or newer, as far as AAR metadata goes | the generator's AAR declares no minimum; the highest `minAndroidGradlePluginVersion` in its graph is 8.6.0. CI builds that app with this repository's AGP 9, so an AGP 8 build is not tested |
 | Kotlin on **Android** and **desktop** (`jvm`) | Kotlin Gradle plugin **2.3.0** or newer | the classes carry Kotlin 2.4 metadata, which a compiler reads at most one minor version ahead |
 | Kotlin on **iOS** and the **web** (`wasmJs`) | **2.4.20** or newer | the klibs are produced by Kotlin 2.4.20 (ABI 2.4.0). Compose 1.11.1's own klibs need only 2.3.20, so the Compose floor does not imply this one |

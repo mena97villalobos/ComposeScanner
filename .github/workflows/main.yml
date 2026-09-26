@@ -84,10 +84,10 @@ jobs:
 
       # scanner-generator's consumer floor is lower than the scanner's on purpose: Compose
       # Multiplatform 1.11.1 and compileSdk 35 (see `generator-composeMultiplatform` in the version
-      # catalog). :generator-consumer is an app compiled against exactly that compileSdk that depends
-      # on the generator alone. AGP fails its AAR metadata check if the generator, or anything the
-      # generator pulls in, asks for a higher compileSdk: a Compose bump, a new dependency, or the
-      # AAR's own minCompileSdk.
+      # catalog). :generator-consumer is an app that depends on the generator alone and compiles
+      # against the promised 35, a literal in its build script rather than the catalog key it guards.
+      # AGP fails its AAR metadata check if the generator, or anything the generator pulls in, asks
+      # for a higher compileSdk: a Compose bump, a new dependency, or the AAR's own minCompileSdk.
       - name: Generator consumer floor
         run: ./gradlew :generator-consumer:checkDebugAarMetadata
 

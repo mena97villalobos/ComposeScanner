@@ -116,17 +116,18 @@ must now export `scanner-generator` too, so this is a major version. Both are li
     and compiles for wasm (it is not run there: Compose's Skia runtime loads only in a browser,
     and no browser test runner is provisioned).
   - `:generator-consumer`, a new unpublished module, is an Android app that depends on
-    `scanner-generator` alone and compiles against compileSdk 35. A new "Generator consumer floor"
-    step fails if AGP's AAR metadata check rejects it, that is, if anything in the generator's
-    graph asks for a higher compileSdk. A new "Generator stays camera-free" step fails if its
-    resolved runtime classpath holds CameraX, ML Kit or Play Services, if its merged manifest
-    gains the camera permission or a camera feature, or if the generator's own AAR manifest
-    declares a permission or a feature.
+    `scanner-generator` alone and compiles against compileSdk 35, a literal in its build script
+    rather than the catalog key it guards. A new "Generator consumer floor" step fails if AGP's
+    AAR metadata check rejects it, that is, if anything in the generator's graph asks for a higher
+    compileSdk. A new "Generator stays camera-free" step fails if its resolved runtime classpath
+    holds CameraX, ML Kit or Play Services, if its merged manifest gains the camera permission or
+    a camera feature, or if the generator's own AAR manifest declares a permission or a feature.
   - The release publishes both modules in one Gradle invocation and deploys one API reference for
     both (Dokka, aggregated at the root project; the scanner's module is now titled `scanner` in
     it rather than `scannerKit`). Its duplicate-version guard checks all ten published packages
-    instead of each module's root and Android packages only, and merges every page of the Packages API before
-    testing, so a hit on one page can no longer be hidden by a miss on the next.
+    instead of each module's root and Android packages only, and merges every page of the
+    Packages API before testing, so a hit on one page can no longer be hidden by a miss on the
+    next.
   - The Linux `check` job fails if `com.google.zxing` reaches either module's published Android
     POM or Gradle module metadata. ZXing is only the tests' decoding oracle.
   - The macOS `test-ios` job, and the release workflow's iOS tests, boot an iOS simulator and
