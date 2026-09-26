@@ -57,8 +57,8 @@ The design goal is that a release is either fully live or not visible at all.
 | Job | Runner | What it does | Idempotent? |
 |---|---|---|---|
 | `validate` | ubuntu | Resolves the tag, checks the tag format, checks the tag is reachable from `origin/main`, and fails fast if the version already exists in GitHub Packages | yes |
-| `build` | ubuntu | Lint, common + Android host tests, the generator's desktop tests and wasm compilation, iOS compilation, demo APK, Dokka HTML of both modules; stages the release assets and creates the GitHub Release **as a draft** | yes |
-| `publish` | **macOS** | iOS simulator tests, assembles + zips the XCFramework, attaches it to the draft, then publishes **every** Maven publication of both modules to GitHub Packages | **no** — the publish step is the one irreversible action |
+| `build` | ubuntu | Lint, common + Android host tests, the generator's desktop tests and wasm compilation, the generator's tests again on the scanner's Compose, iOS compilation, demo APK, Dokka HTML of both modules; stages the release assets and creates the GitHub Release **as a draft** | yes |
+| `publish` | **macOS** | iOS simulator tests (the generator's twice: on its floor and on the scanner's Compose), assembles + zips the XCFramework, attaches it to the draft, then publishes **every** Maven publication of both modules to GitHub Packages | **no** — the publish step is the one irreversible action |
 | `deploy-pages` | ubuntu | Deploys the Dokka HTML to GitHub Pages | yes |
 | `finalize` | ubuntu | `gh release edit <tag> --draft=false` — the release becomes public here | yes |
 | `notify-bom` | ubuntu | `repository_dispatch` to `ComposeLibsBom` so the BOM picks up the new version | yes |

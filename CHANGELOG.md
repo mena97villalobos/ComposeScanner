@@ -122,6 +122,12 @@ must now export `scanner-generator` too, so this is a major version. Both are li
     compileSdk. A new "Generator stays camera-free" step fails if its resolved runtime classpath
     holds CameraX, ML Kit or Play Services, if its merged manifest gains the camera permission or
     a camera feature, or if the generator's own AAR manifest declares a permission or a feature.
+  - The generator's JVM, Android host and iOS tests also run on the scanner's Compose 1.12.1, the
+    version every scanner consumer and `scannerKit` run it on (`-Pscanner.generatorTestsOnScannerCompose`
+    lifts the test classpaths only). `scanner` and the generator link their native binaries with
+    `-Xpartial-linkage-loglevel=ERROR`, so a symbol missing from a klib fails the link instead of
+    throwing `IrLinkageError` at run time, and the macOS `test-ios` job links the `scannerKit`
+    framework.
   - The release publishes both modules in one Gradle invocation and deploys one API reference for
     both (Dokka, aggregated at the root project; the scanner's module is now titled `scanner` in
     it rather than `scannerKit`). Its duplicate-version guard checks all ten published packages

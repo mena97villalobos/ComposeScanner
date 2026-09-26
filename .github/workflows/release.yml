@@ -173,6 +173,17 @@ jobs:
           :scanner-generator:compileKotlinWasmJs
           :scanner-generator:compileTestKotlinWasmJs
 
+      # The generator is compiled against its Compose floor (1.11.1), but every scanner consumer and
+      # scannerKit run it on the scanner's Compose (1.12.1). Run its JVM-hosted tests on that too,
+      # the combination that ships. The property lifts the test classpaths only; the published
+      # dependencies keep the floor.
+      - name: Generator tests on the scanner's Compose
+        run: >
+          ./gradlew
+          :scanner-generator:jvmTest
+          :scanner-generator:testAndroidHostTest
+          -Pscanner.generatorTestsOnScannerCompose
+
       - name: Compile iOS Kotlin (main + test)
         run: >
           ./gradlew
@@ -303,6 +314,17 @@ jobs:
           :scanner-generator:iosSimulatorArm64Test
           :scanner:iosSimulatorArm64Test
           -Pscanner.iosSimulator="$SIMULATOR_UDID"
+
+      # The generator's iOS tests again, on the scanner's Compose (1.12.1): what scannerKit and
+      # every scanner consumer run. BarcodeImageUiTest composes BarcodeImage there.
+      - name: Generator iOS tests on the scanner's Compose
+        env:
+          SIMULATOR_UDID: ${{ steps.sim.outputs.udid }}
+        run: >
+          ./gradlew
+          :scanner-generator:iosSimulatorArm64Test
+          -Pscanner.iosSimulator="$SIMULATOR_UDID"
+          -Pscanner.generatorTestsOnScannerCompose
 
       - name: Assemble release XCFramework
         run: ./gradlew :scanner:assembleScannerKitXCFramework

@@ -63,6 +63,17 @@ jobs:
           :scanner-generator:compileKotlinWasmJs
           :scanner-generator:compileTestKotlinWasmJs
 
+      # The generator is compiled against its Compose floor (1.11.1), but every scanner consumer and
+      # scannerKit run it on the scanner's Compose (1.12.1). Run its JVM-hosted tests on that too,
+      # the combination that ships. The property lifts the test classpaths only; the published
+      # dependencies keep the floor.
+      - name: Generator tests on the scanner's Compose
+        run: >
+          ./gradlew
+          :scanner-generator:jvmTest
+          :scanner-generator:testAndroidHostTest
+          -Pscanner.generatorTestsOnScannerCompose
+
       # The barcode generator is a Kotlin port of ZXing; com.google.zxing:core is only the tests'
       # decoding oracle (androidHostTest). Fail if it ever reaches either module's published Android POM
       # or Gradle module metadata, which is what consumers resolve.
@@ -186,3 +197,21 @@ jobs:
           :scanner-generator:iosSimulatorArm64Test
           :scanner:iosSimulatorArm64Test
           -Pscanner.iosSimulator="$SIMULATOR_UDID"
+
+      # The generator's iOS tests again, on the scanner's Compose (1.12.1): what scannerKit and
+      # every scanner consumer run. BarcodeImageUiTest composes BarcodeImage there.
+      - name: Generator iOS tests on the scanner's Compose
+        env:
+          SIMULATOR_UDID: ${{ steps.sim.outputs.udid }}
+        run: >
+          ./gradlew
+          :scanner-generator:iosSimulatorArm64Test
+          -Pscanner.iosSimulator="$SIMULATOR_UDID"
+          -Pscanner.generatorTestsOnScannerCompose
+
+      # The scannerKit framework exports the whole generator, so its link is the only place every
+      # generator declaration is linked against the scanner's Compose. scanner links its binaries
+      # with -Xpartial-linkage-loglevel=ERROR, so a symbol missing there fails this step instead of
+      # throwing IrLinkageError in an app. The release builds the same framework before publishing.
+      - name: Link the scannerKit framework
+        run: ./gradlew :scanner:linkDebugFrameworkIosSimulatorArm64

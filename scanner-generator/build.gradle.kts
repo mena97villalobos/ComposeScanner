@@ -61,6 +61,15 @@ kotlin {
     iosArm64()
     iosSimulatorArm64()
 
+    // The test binaries fail to link on an unresolved symbol instead of throwing IrLinkageError at
+    // run time, as scannerKit's framework does (see `scanner`). That matters most when the tests run
+    // on the scanner's Compose (`scanner.generatorTestsOnScannerCompose`, below).
+    targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>().configureEach {
+        binaries.configureEach {
+            freeCompilerArgs += "-Xpartial-linkage-loglevel=ERROR"
+        }
+    }
+
     // Desktop Compose. The generator has no platform code, so the target costs nothing, and a plain
     // JVM is where a consumer runs Compose UI tests (the Android host test cannot compose). commonTest
     // runs here too, which checks the goldens on one more platform.
@@ -124,6 +133,12 @@ kotlin {
             dependencies {
                 // runComposeUiTest for BarcodeImage. Test-only.
                 implementation(libs.generator.compose.uiTest)
+                // Compose 1.11.1 alone resolves kotlinx-coroutines 1.9.0, whose klib calls the pre-Kotlin
+                // 2.1 constructor of SubclassOptInRequired. The linker drops that annotation, a minor
+                // partial-linkage issue, which -Xpartial-linkage-loglevel=ERROR (above) turns into a
+                // failed link. The scanner's coroutines (1.11.0) link cleanly, as they do in scannerKit.
+                // Test-only: it does not reach the published dependencies.
+                implementation(libs.kotlinx.coroutines.core)
             }
         }
     }
@@ -174,6 +189,24 @@ if (iosTestSimulator.isPresent) {
         environment("SIMCTL_CHILD_SCANNER_REQUIRE_VISION", "1")
         dependsOn(stageIosTestBinary)
         executable(stageIosTestBinary.map { File(it.destinationDir, "test.kexe") })
+    }
+}
+
+// -Pscanner.generatorTestsOnScannerCompose runs this module's tests on the Compose that ships: the
+// scanner's (`composeMultiplatform`), which every scanner consumer and scannerKit resolve the
+// generator to, instead of the generator's 1.11.1 floor. CI runs the tests both ways. Only the test
+// classpaths are lifted; the published dependencies, and so the floor in the POM and module metadata,
+// never change.
+if (providers.gradleProperty("scanner.generatorTestsOnScannerCompose").isPresent) {
+    val floorCompose = libs.versions.generator.composeMultiplatform.get()
+    val shippedCompose = libs.versions.composeMultiplatform.get()
+    configurations.matching { it.name.contains("Test") }.configureEach {
+        resolutionStrategy.eachDependency {
+            if (requested.group.startsWith("org.jetbrains.compose") && requested.version == floorCompose) {
+                useVersion(shippedCompose)
+                because("-Pscanner.generatorTestsOnScannerCompose: test on the Compose scanner ships")
+            }
+        }
     }
 }
 

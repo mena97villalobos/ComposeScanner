@@ -98,6 +98,11 @@ We checked before deciding:
   compileSdk, that key included), if its resolved runtime classpath holds CameraX, ML Kit or Play
   Services, if its merged manifest gains the camera permission or a camera feature, or if the
   generator's own AAR manifest declares any permission or feature.
+- **The combination that ships is tested too.** CI runs the generator's JVM, Android host and iOS
+  tests twice: against its 1.11.1 floor, and with `-Pscanner.generatorTestsOnScannerCompose`, which
+  lifts only the test classpaths to the scanner's Compose, 1.12.1. `scanner` and the generator link
+  their native binaries with `-Xpartial-linkage-loglevel=ERROR`, and the PR's macOS job links the
+  `scannerKit` framework, which exports every generator declaration, against 1.12.1.
 
 ## Alternatives rejected
 
@@ -148,8 +153,12 @@ We checked before deciding:
 - **Two Compose versions meet in scanner consumers.** The generator's klibs and classes are compiled
   against Compose 1.11.1 and run against 1.12.1 in `scanner`, `scannerKit` and the demo. That relies
   on Compose staying backward binary compatible across minor releases, the policy Jetpack Compose
-  follows on Android. On iOS a break would show at link time: `scanner`'s simulator tests and the
-  `scannerKit` link run against 1.12.1, while the generator's own tests run against 1.11.1.
+  follows on Android. Nothing reports a break by default: Kotlin/Native's partial linkage cannot be
+  switched off and is silent unless asked, so a call to a symbol that went missing links without a
+  word and throws `IrLinkageError` when it runs, and on the JVM it is a `NoSuchMethodError`. Hence
+  the `-Xpartial-linkage-loglevel=ERROR` link and the second test run on 1.12.1 (see Decision). What
+  they still miss: a break in generator code that no test reaches, on Android or the JVM, and
+  behaviour that differs between the two versions without failing an assertion.
 - **The wasm gate is compile-only.** A wasm-specific behaviour difference would not fail CI. The
   one run in headless Chrome passed, and the encoders' only floating point is the Data Matrix
   look-ahead's IEEE single precision (ADR 0001), which wasm implements natively.

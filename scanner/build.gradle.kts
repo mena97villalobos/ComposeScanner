@@ -93,9 +93,17 @@ kotlin {
     // iOS 15 at runtime, which is documented in the README rather than enforced here.
     // This pin covers scannerKit only: a KMP app linking the klibs into its own
     // framework gets its own Kotlin's default unless it sets the same flag.
+    //
+    // -Xpartial-linkage-loglevel=ERROR: Kotlin/Native's partial linkage cannot be switched off, and by
+    // default it is silent. A call into a klib that no longer has the callee links without a word and
+    // throws IrLinkageError when it runs. scanner-generator is compiled against Compose 1.11.1 and
+    // linked here against 1.12.1, and scannerKit exports all of it, so the framework link is where a
+    // generator or Compose symbol that went missing must fail the build. (It also covers the test
+    // binary, which links only the code the tests reach.)
     targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>().configureEach {
         binaries.configureEach {
             freeCompilerArgs += "-Xoverride-konan-properties=minVersion.ios=14.0"
+            freeCompilerArgs += "-Xpartial-linkage-loglevel=ERROR"
         }
     }
 

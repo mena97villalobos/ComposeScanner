@@ -210,13 +210,22 @@ in `commonMain`/`iosMain` on any machine:
    (main and test sources of both modules)
 8. `./gradlew :androidApp:assembleDebug`
 
+Between steps 3 and 4 it also runs `./gradlew :scanner-generator:jvmTest
+:scanner-generator:testAndroidHostTest -Pscanner.generatorTestsOnScannerCompose`: the generator's
+tests again on the scanner's Compose (1.12.1), which scanner consumers and `scannerKit` run it on.
+The property lifts the test classpaths only.
+
 …and a macOS `test-ios` job, because linking and running the iOS tests needs an
 Apple toolchain. It:
 
-1. **boots an iOS simulator** (the first iPhone on the newest iOS runtime), and
+1. **boots an iOS simulator** (the first iPhone on the newest iOS runtime),
 2. runs `./gradlew :scanner-generator:iosSimulatorArm64Test :scanner:iosSimulatorArm64Test
    -Pscanner.iosSimulator=<its UDID>`, so the Apple Vision round-trip tests of the generator run
-   for real and fail the build when Vision cannot decode a symbol.
+   for real and fail the build when Vision cannot decode a symbol,
+3. runs the generator's iOS tests again with `-Pscanner.generatorTestsOnScannerCompose`, and
+4. links the `scannerKit` framework (`:scanner:linkDebugFrameworkIosSimulatorArm64`). Native
+   binaries link with `-Xpartial-linkage-loglevel=ERROR`, so a generator or Compose symbol missing
+   at link time fails the job instead of throwing `IrLinkageError` in an app.
 
 `.github/workflows/main.yml` runs the same checks on every push to `main`, and the
 release workflow boots a simulator for its iOS tests too.
