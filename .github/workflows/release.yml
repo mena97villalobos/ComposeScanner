@@ -184,6 +184,72 @@ jobs:
           :scanner-generator:testAndroidHostTest
           -Pscanner.generatorTestsOnScannerCompose
 
+      # The guards on what gets published, copied from pr.yml: a tag only has to be on main, and
+      # nothing makes a release wait for main's own run of them, so they run here too, before the
+      # irreversible publish.
+      #
+      # The barcode generator is a Kotlin port of ZXing; com.google.zxing:core is only the tests'
+      # decoding oracle (androidHostTest). Fail if it ever reaches either module's published Android POM
+      # or Gradle module metadata, which is what consumers resolve.
+      - name: ZXing stays test-only
+        run: |
+          ./gradlew \
+            :scanner-generator:generatePomFileForAndroidPublication :scanner-generator:generateMetadataFileForAndroidPublication \
+            :scanner:generatePomFileForAndroidPublication :scanner:generateMetadataFileForAndroidPublication
+          for module in scanner-generator scanner; do
+            pom="$module/build/publications/android/pom-default.xml"
+            meta="$module/build/publications/android/module.json"
+            test -s "$pom"
+            test -s "$meta"
+            if grep -q "com.google.zxing" "$pom" "$meta"; then
+              echo "::error::com.google.zxing leaked into the published Android POM or module metadata of $module; it must stay test-only."
+              exit 1
+            fi
+          done
+
+      # scanner-generator's consumer floor is lower than the scanner's on purpose: Compose
+      # Multiplatform 1.11.1 and compileSdk 35 (see `generator-composeMultiplatform` in the version
+      # catalog). :generator-consumer is an app that depends on the generator alone and compiles
+      # against the promised 35, a literal in its build script rather than the catalog key it guards.
+      # AGP fails its AAR metadata check if the generator, or anything the generator pulls in, asks
+      # for a higher compileSdk: a Compose bump, a new dependency, or the AAR's own minCompileSdk.
+      - name: Generator consumer floor
+        run: ./gradlew :generator-consumer:checkDebugAarMetadata
+
+      # The reason scanner-generator exists: an app that only draws barcodes must not inherit the
+      # scanner's camera stack or its CAMERA permission. :generator-consumer is such an app. Fail if
+      # its resolved runtime classpath, transitives included, holds CameraX, ML Kit or Play
+      # Services; if its merged manifest gains the camera permission or a camera feature; or if the
+      # generator's own AAR manifest declares any permission or feature. (Compose's own dependencies
+      # add an app-scoped DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION and a DUMP-guarded receiver to
+      # the merged manifest, so that one is checked for camera entries only.)
+      - name: Generator stays camera-free
+        run: |
+          deps="$RUNNER_TEMP/generator-consumer-runtime-classpath.txt"
+          ./gradlew -q :generator-consumer:dependencies --configuration debugRuntimeClasspath > "$deps"
+          ./gradlew :generator-consumer:processDebugMainManifest :scanner-generator:bundleAndroidMainAar
+          merged=generator-consumer/build/intermediates/merged_manifest/debug/processDebugMainManifest/AndroidManifest.xml
+          aar=scanner-generator/build/outputs/aar/scanner-generator.aar
+          test -s "$merged"
+          test -s "$aar"
+          # Guards against grepping an empty or wrong report.
+          grep -q "project ':scanner-generator'" "$deps"
+          if grep -Eq "androidx\.camera|com\.google\.mlkit|com\.google\.android\.gms" "$deps"; then
+            echo "::error::An app depending only on scanner-generator resolves CameraX, ML Kit or Play Services; the generator must stay camera-free."
+            grep -E "androidx\.camera|com\.google\.mlkit|com\.google\.android\.gms" "$deps"
+            exit 1
+          fi
+          if grep -Eq "android\.permission\.CAMERA|android\.hardware\.camera" "$merged"; then
+            echo "::error::An app depending only on scanner-generator merges the camera permission or a camera feature."
+            exit 1
+          fi
+          manifest=$(unzip -p "$aar" AndroidManifest.xml)
+          test -n "$manifest"
+          if printf '%s' "$manifest" | grep -Eq "uses-permission|uses-feature"; then
+            echo "::error::scanner-generator's AAR manifest declares a permission or feature, which every consuming app would inherit."
+            exit 1
+          fi
+
       - name: Compile iOS Kotlin (main + test)
         run: >
           ./gradlew

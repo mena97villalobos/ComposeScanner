@@ -122,6 +122,8 @@ must now export `scanner-generator` too, so this is a major version. Both are li
     compileSdk. A new "Generator stays camera-free" step fails if its resolved runtime classpath
     holds CameraX, ML Kit or Play Services, if its merged manifest gains the camera permission or
     a camera feature, or if the generator's own AAR manifest declares a permission or a feature.
+    The release's `build` job runs both, and "ZXing stays test-only", before anything is
+    published.
   - The generator's JVM, Android host and iOS tests also run on the scanner's Compose 1.12.1, the
     version every scanner consumer and `scannerKit` run it on (`-Pscanner.generatorTestsOnScannerCompose`
     lifts the test classpaths only). `scanner` and the generator link their native binaries with

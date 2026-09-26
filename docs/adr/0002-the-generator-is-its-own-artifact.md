@@ -97,7 +97,8 @@ We checked before deciding:
   AGP's AAR metadata check rejects it (anything in the generator's graph asking for a higher
   compileSdk, that key included), if its resolved runtime classpath holds CameraX, ML Kit or Play
   Services, if its merged manifest gains the camera permission or a camera feature, or if the
-  generator's own AAR manifest declares any permission or feature.
+  generator's own AAR manifest declares any permission or feature. `pr.yml`, `main.yml` and the
+  release's `build` job all run these checks, the release before it publishes.
 - **The combination that ships is tested too.** CI runs the generator's JVM, Android host and iOS
   tests twice: against its 1.11.1 floor, and with `-Pscanner.generatorTestsOnScannerCompose`, which
   lifts only the test classpaths to the scanner's Compose, 1.12.1. `scanner` and the generator link
