@@ -27,7 +27,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # Published root coordinate. Used by the duplicate-version pre-flight guard.
+  # Published group. Used by the duplicate-version pre-flight guard.
   MAVEN_GROUP_ID: com.mena97villalobos
 
 jobs:
@@ -93,7 +93,7 @@ jobs:
           # (first release of a coordinate) or an unreadable Packages API must
           # NOT block the release — only a confirmed version hit is fatal.
           status=0
-          for artifact in scanner scanner-android; do
+          for artifact in scanner scanner-android scanner-generator scanner-generator-android; do
             name="${MAVEN_GROUP_ID}.${artifact}"
             if ! body=$(gh api --paginate "/users/${GITHUB_REPOSITORY_OWNER}/packages/maven/${name}/versions" 2>/dev/null); then
               echo "::notice::Could not list versions of ${name} (not published yet, or the token lacks packages:read) — skipping its duplicate check."
@@ -144,16 +144,30 @@ jobs:
           restore-keys: konan-${{ runner.os }}-
 
       - name: Lint
-        run: ./gradlew :scanner:lint
+        run: ./gradlew :scanner-generator:lint :scanner:lint
 
       # commonTest compiles into the Android host test compilation, so this
       # covers the shared tests too. The iOS side runs on macOS in `publish`.
       - name: Unit tests (common + Android host)
-        run: ./gradlew :scanner:testAndroidHostTest
+        run: ./gradlew :scanner-generator:testAndroidHostTest :scanner:testAndroidHostTest
+
+      # The generator also targets desktop (jvm) and the web (wasmJs). Its commonTest runs on the
+      # JVM, which checks the goldens on one more platform. On wasm it only compiles: Compose's
+      # Skia runtime (skiko.mjs) loads only in a browser, not under Node, and no browser test
+      # runner is provisioned, the same choice ComposeDesignSystem made for its wasm target.
+      - name: Generator on desktop and web
+        run: >
+          ./gradlew
+          :scanner-generator:jvmTest
+          :scanner-generator:compileKotlinWasmJs
+          :scanner-generator:compileTestKotlinWasmJs
 
       - name: Compile iOS Kotlin (main + test)
         run: >
           ./gradlew
+          :scanner-generator:compileKotlinIosArm64
+          :scanner-generator:compileKotlinIosSimulatorArm64
+          :scanner-generator:compileTestKotlinIosSimulatorArm64
           :scanner:compileKotlinIosArm64
           :scanner:compileKotlinIosSimulatorArm64
           :scanner:compileTestKotlinIosSimulatorArm64
@@ -161,8 +175,9 @@ jobs:
       - name: Build demo APK
         run: ./gradlew :androidApp:assembleDebug
 
+      # The root project aggregates both modules into one site (build/dokka/html).
       - name: Generate API docs (Dokka HTML)
-        run: ./gradlew :scanner:dokkaGeneratePublicationHtml
+        run: ./gradlew :dokkaGeneratePublicationHtml
 
       # Collect all release assets into predictably named files before the
       # release step so the paths can reference $COMPOSESCANNER_VERSION. The
@@ -172,7 +187,7 @@ jobs:
         run: |
           cp androidApp/build/outputs/apk/debug/androidApp-debug.apk \
              "composescanner-demo-${COMPOSESCANNER_VERSION}-debug.apk"
-          (cd scanner/build/dokka/html && \
+          (cd build/dokka/html && \
              zip -r "$GITHUB_WORKSPACE/scannerKit-docs-${COMPOSESCANNER_VERSION}.zip" .)
 
       - name: Create draft GitHub Release
@@ -188,8 +203,10 @@ jobs:
             and cannot upgrade a Play-signed install.
 
             The library itself is published to GitHub Packages as
-            `com.mena97villalobos:scanner:${{ env.COMPOSESCANNER_VERSION }}`. Consuming it requires a
-            personal access token with the `read:packages` scope — see `.github/RELEASING.md`.
+            `com.mena97villalobos:scanner:${{ env.COMPOSESCANNER_VERSION }}` (scanning and generation) and
+            `com.mena97villalobos:scanner-generator:${{ env.COMPOSESCANNER_VERSION }}` (generation only, no
+            camera and no permission). Consuming them requires a personal access token with the
+            `read:packages` scope — see `.github/RELEASING.md`.
           files: |
             composescanner-demo-${{ env.COMPOSESCANNER_VERSION }}-debug.apk
             scannerKit-docs-${{ env.COMPOSESCANNER_VERSION }}.zip
@@ -205,14 +222,16 @@ jobs:
       - name: Upload docs as GitHub Pages artifact
         uses: actions/upload-pages-artifact@v5
         with:
-          path: scanner/build/dokka/html
+          path: build/dokka/html
 
   # ── 3. Run iOS tests, assemble the XCFramework, publish EVERYTHING ────────
   # One job, on macOS. macOS is required for XCFramework linkage and for the
   # simulator tests, and it builds the Android AAR just fine — so every
   # publication ships from here. Publishing the platform modules and the
   # `kotlinMultiplatform` root module from separate jobs used to leave a public
-  # release whose `com.mena97villalobos:scanner:<v>` coordinate did not resolve.
+  # release whose `com.mena97villalobos:scanner:<v>` coordinate did not resolve. The same holds
+  # between the two modules: `scanner` depends on `scanner-generator` at the same version, so both
+  # are published by one Gradle invocation in this job.
   publish:
     needs: [validate, build]
     runs-on: macos-latest
@@ -268,7 +287,11 @@ jobs:
       - name: Unit tests (iOS simulator)
         env:
           SIMULATOR_UDID: ${{ steps.sim.outputs.udid }}
-        run: ./gradlew :scanner:iosSimulatorArm64Test -Pscanner.iosSimulator="$SIMULATOR_UDID"
+        run: >
+          ./gradlew
+          :scanner-generator:iosSimulatorArm64Test
+          :scanner:iosSimulatorArm64Test
+          -Pscanner.iosSimulator="$SIMULATOR_UDID"
 
       - name: Assemble release XCFramework
         run: ./gradlew :scanner:assembleScannerKitXCFramework
@@ -292,19 +315,23 @@ jobs:
       # version, so this is the only genuinely non-idempotent step in the whole
       # release. Everything before it can be re-run for free.
       #
-      # One publishAll* task keeps the root `kotlinMultiplatform` module — the
-      # module consumers actually depend on — in the same unit of work as the
-      # android/iosArm64/iosSimulatorArm64 modules.
+      # One invocation of both modules' publishAll* tasks keeps each root
+      # `kotlinMultiplatform` module — the module consumers actually depend on — in
+      # the same unit of work as its per-target modules, and `scanner` in the same
+      # unit of work as the `scanner-generator` version it depends on.
       #
       # Maven Central is the eventual home for this artifact. When Sonatype
       # credentials and a GPG key exist, that becomes an extra `maven { }`
-      # repository in scanner/build.gradle.kts plus one more publish task here;
+      # repository in the root build.gradle.kts plus one more publish task here;
       # nothing about this job's shape has to change.
       - name: Publish all publications to GitHub Packages
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_ACTOR: ${{ github.actor }}
-        run: ./gradlew :scanner:publishAllPublicationsToGitHubPackagesRepository
+        run: >
+          ./gradlew
+          :scanner-generator:publishAllPublicationsToGitHubPackagesRepository
+          :scanner:publishAllPublicationsToGitHubPackagesRepository
 
   # ── 4. Deploy API docs to GitHub Pages ───────────────────────────────────
   # Runs in parallel with `publish` once build has uploaded the pages artifact.

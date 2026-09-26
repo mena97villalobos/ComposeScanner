@@ -4,6 +4,9 @@
 - **Date:** 2026-09-23
 - **Scope:** `scanner` module, barcode and QR code generation (`encodeBarcode`, `BarcodeMatrix`,
   `BarcodeImage`, `toSvg`, `toPng`)
+- **Amended by:** [ADR 0002](0002-the-generator-is-its-own-artifact.md), 2026-09-25. The generator
+  now lives in its own module and artifact, `scanner-generator`, so the paths below that start with
+  `scanner/src/` now start with `scanner-generator/src/`. Nothing else here changes.
 
 ## Context
 
@@ -152,7 +155,8 @@ a row here and a test. Test classes are in `scanner/src/commonTest` unless marke
 - **Generation-only apps inherit the scanner's footprint:** ML Kit's terms, CameraX, and the merged
   `CAMERA` permission. The `encoding/` package does not reference camera code, so moving it into a
   separate `scanner-generator` artifact later only means moving files. Decide that before the next
-  major release.
+  major release. *Decided in [ADR 0002](0002-the-generator-is-its-own-artifact.md): the
+  generator is the `scanner-generator` artifact, and `scanner` depends on it.*
 - **The Vision oracle depends on legacy Vision revisions** (1 and 2, on the CPU) and on a booted
   simulator. If Apple removes revision 2, CI fails, which is intended, and the maintainer decides
   whether to fall back to revision 1, which has no Codabar. Without `-Pscanner.iosSimulator`, the

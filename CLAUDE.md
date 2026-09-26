@@ -2,13 +2,14 @@
 
 ## Project Goal
 
-Build a **Kotlin Multiplatform scanner library** (barcode scanner, QR code scanner, and future scanning capabilities) inside the `scanner` module, targeting Android and iOS. The `composeApp` and `androidApp` modules are a demo app that exercises the library.
+Build a **Kotlin Multiplatform scanner library** (barcode scanner, QR code scanner, and future scanning capabilities) inside the `scanner` module, targeting Android and iOS, with its barcode **generator** in the `scanner-generator` module so that apps which only draw barcodes do not inherit the camera. The `composeApp` and `androidApp` modules are a demo app that exercises the library.
 
 ## Module Map
 
 | Module | Purpose |
 |--------|---------|
-| `scanner/` | The KMP library — primary deliverable. All scanner logic lives here. |
+| `scanner-generator/` | The barcode generator — `encodeBarcode`, `BarcodeMatrix`, `BarcodeFormat`, `BarcodeImage`, `BarcodeStyle`, `toSvg`/`toPng` and the ZXing-derived `encoding/` package. Published as `com.mena97villalobos:scanner-generator`. Pure Kotlin + Compose: no camera dependency, no Android manifest, no permission. Targets Android, iOS, JVM (desktop) and wasmJs. |
+| `scanner/` | The scanner — camera, ML Kit, AVFoundation/Vision; published as `com.mena97villalobos:scanner`. Depends on `scanner-generator` with `api()`, and its `scannerKit` XCFramework `export()`s it, so scanner consumers and Swift callers get the generator unchanged. |
 | `composeApp/` | Demo app UI shared by Android and iOS (`App()`), a KMP library that also builds the iOS `ComposeApp` framework. Shows library usage; not the library itself. |
 | `androidApp/` | Android entry point of the demo (`MainActivity`, manifest, launcher icons). AGP 9 does not allow an Android application and KMP in one module. |
 | `iosApp/` | Xcode wrapper for the iOS demo app. |
@@ -26,6 +27,16 @@ scanner/src/
   androidDeviceTest/ — on-device instrumented tests (declared; no sources yet)
 ```
 
+### Source Set Layout (scanner-generator module)
+
+```
+scanner-generator/src/
+  commonMain/        — the generator: public API + internal encoding/ (no expect/actual)
+  commonTest/        — unit vectors, ported ZXing cases, goldens (run on Android host, JVM, iOS)
+  androidHostTest/   — ZXing parity and decoding oracle (com.google.zxing:core, test-only)
+  iosTest/           — Apple Vision decoding oracle and BarcodeImage UI tests, run on the simulator
+```
+
 ## How to Modify Code
 
 ### Adding a Scanner Feature
@@ -38,10 +49,11 @@ scanner/src/
    logic in `androidHostTest/` or `iosTest/`. Make helpers `internal`, never `private`, when they
    need to be reachable from a test source set.
 
-Barcode **generation** is the exception to steps 1–3: it is pure Kotlin in `commonMain`
-(`encodeBarcode`, `BarcodeImage` and the ZXing-derived encoders under `encoding/`), with no
-`expect`/`actual` and no platform code. ZXing is a test-only oracle in `androidHostTest`; Apple Vision
-is the oracle in `iosTest`. See `docs/adr/0001-pure-kotlin-barcode-generation.md`.
+Barcode **generation** is the exception to steps 1–3: it lives in the `scanner-generator` module,
+pure Kotlin in `scanner-generator/src/commonMain` (`encodeBarcode`, `BarcodeImage` and the
+ZXing-derived encoders under `encoding/`), with no `expect`/`actual` and no platform code. ZXing is
+a test-only oracle in `androidHostTest`; Apple Vision is the oracle in `iosTest`. See `docs/adr/0001-pure-kotlin-barcode-generation.md` and
+`docs/adr/0002-the-generator-is-its-own-artifact.md`.
 
 ### Rules
 
@@ -51,10 +63,13 @@ is the oracle in `iosTest`. See `docs/adr/0001-pure-kotlin-barcode-generation.md
 - The demo app must always build and run after any library change.
 - Android minSdk is **24**; do not use APIs below that level in `androidMain`.
 - The iOS XCFramework is named **`scannerKit`**; do not rename it.
+- `scanner-generator` must never gain a camera, ML Kit or permission dependency, or an Android
+  manifest: CI fails if its POM names CameraX or ML Kit, or its AAR declares a permission. Keep
+  `scanner`'s dependency on it `api()` and scannerKit's `export()` of it (ADR 0002).
 
-### Documentation Requirements (scanner module)
+### Documentation Requirements (scanner and scanner-generator modules)
 
-Every addition or change to the `scanner` module **must** include documentation:
+Every addition or change to the `scanner` or `scanner-generator` module **must** include documentation:
 
 - **Public API** (`commonMain`) — KDoc is required on every `public` or `internal expect` declaration:
   classes, data classes, enums (including each enum constant whose meaning isn't obvious), companion
@@ -66,15 +81,17 @@ Every addition or change to the `scanner` module **must** include documentation:
 - **Platform implementations** (`androidMain`, `iosMain`) — document any platform-specific
   constraint, limitation, or quirk that a future contributor would need to know (e.g. "Codabar is
   not supported by AVCaptureMetadataOutput — Vision is used instead").
-- **`scanner/README.md`** — update the relevant section whenever a new public type, composable, or
-  supported format is added. Add a new section if the feature is significant enough to warrant one.
+- **`scanner/README.md`** (it documents both modules) — update the relevant section whenever a new
+  public type, composable, or supported format is added. Add a new section if the feature is significant enough to warrant one.
 
 ### Running the Build
 
 ```shell
-./gradlew :scanner:build                  # build + lint + test the library (all targets)
+./gradlew :scanner-generator:build        # build + lint + test the generator (all targets)
+./gradlew :scanner:build                  # build + lint + test the scanner (all targets)
+./gradlew :scanner-generator:testAndroidHostTest :scanner-generator:jvmTest  # generator unit tests + ZXing oracle
 ./gradlew :scanner:testAndroidHostTest    # common + Android host unit tests
-./gradlew :scanner:iosSimulatorArm64Test  # iOS unit tests (requires macOS)
+./gradlew :scanner-generator:iosSimulatorArm64Test :scanner:iosSimulatorArm64Test  # iOS unit tests (requires macOS)
 ./gradlew :androidApp:assembleDebug       # build the Android demo app
 ```
 

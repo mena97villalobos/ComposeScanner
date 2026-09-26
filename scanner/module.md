@@ -1,4 +1,4 @@
-# Module scannerKit
+# Module scanner
 
 A **Kotlin Multiplatform** library for Android and iOS, built on Compose Multiplatform, that
 scans barcodes and QR codes with the camera and generates them.
@@ -58,10 +58,14 @@ when (val result = encodeBarcode("5901234123458", BarcodeFormat.EAN_13)) {
 }
 ```
 
-Generation needs no camera and no permission, so it also works on the Android emulator and the
-iOS Simulator. Swift can call `encodeBarcode`, `BarcodeMatrix.get(x:y:)`, `toSvg()` and `toPng()`;
-the composables, `drawBarcode` and `toImageBitmap` are Kotlin-only. The per-format input rules,
-character sets and ECI, scan-reliability guidance and the Swift names are in the
+The generator is its own module and artifact, `scanner-generator`, with no camera dependency and no
+Android manifest. This module depends on it with `api`, so everything above is available to a
+scanner consumer unchanged; an app that only draws barcodes depends on
+`com.mena97villalobos:scanner-generator` alone and does not inherit the `CAMERA` permission, ML Kit
+or CameraX. Generation needs no camera and no permission, so it also works on the Android emulator
+and the iOS Simulator. Swift can call `encodeBarcode`, `BarcodeMatrix.get(x:y:)`, `toSvg()` and
+`toPng()`; the composables, `drawBarcode` and `toImageBitmap` are Kotlin-only. The per-format input
+rules, character sets and ECI, scan-reliability guidance and the Swift names are in the
 [library README](https://github.com/mena97villalobos/ComposeScanner/blob/main/scanner/README.md#generating-barcodes).
 
 ## Getting the library
@@ -69,6 +73,9 @@ character sets and ECI, scan-reliability guidance and the Swift names are in the
 ```kotlin
 implementation("com.mena97villalobos:scanner:2.0.0")
 ```
+
+For drawing barcodes only, depend on `com.mena97villalobos:scanner-generator` instead (new in the next
+major release; 2.0.0 has no generator).
 
 The artifact is published to **GitHub Packages**
 (`https://maven.pkg.github.com/mena97villalobos/ComposeScanner`), which requires authentication
@@ -82,12 +89,12 @@ The exact repository/credentials snippet is in the
 
 ## Platform requirements
 
-- **Android** — the library's manifest already declares `android.permission.CAMERA` and merges it
-  into every consuming app, so you do not declare it yourself. Permission is requested at first
-  composition and re-checked on `ON_RESUME`; the host must be a `ComponentActivity`. Consumers must
-  compile against `compileSdk` 37 or newer, with Android Gradle Plugin 9.1.0 or newer and the
-  Kotlin Gradle plugin 2.3.0 or newer (AGP 9's built-in Kotlin defaults to 2.2.10, which cannot
-  read the library's Kotlin 2.4 metadata).
+- **Android** — the `scanner` artifact's manifest already declares `android.permission.CAMERA` and
+  merges it into every consuming app (`scanner-generator` declares no permission), so you do not
+  declare it yourself. Permission is requested at first composition and re-checked on `ON_RESUME`;
+  the host must be a `ComponentActivity`. Consumers must compile against `compileSdk` 37 or newer,
+  with Android Gradle Plugin 9.1.0 or newer and the Kotlin Gradle plugin 2.3.0 or newer (AGP 9's
+  built-in Kotlin defaults to 2.2.10, which cannot read the library's Kotlin 2.4 metadata).
 - **iOS** — the app must declare `NSCameraUsageDescription` in its `Info.plist`; iOS terminates the
   process on the access request if it is missing. Kotlin 2.4.20 or newer is needed to read the
   klibs. Codabar requires iOS 15 or newer.
@@ -110,13 +117,16 @@ no image data. Barcode generation does no I/O at all.
   trademark of DENSO WAVE INCORPORATED.
 - [Design decision](https://github.com/mena97villalobos/ComposeScanner/blob/main/docs/adr/0001-pure-kotlin-barcode-generation.md)
   — why generation is a Kotlin port of ZXing
+- [Design decision](https://github.com/mena97villalobos/ComposeScanner/blob/main/docs/adr/0002-the-generator-is-its-own-artifact.md)
+  — why the generator is its own artifact
 
 # Package com.mena97villalobos.scanner
 
-Public API for the scannerKit library. All composables, data types, and enums live here. The
-scanner's platform implementations sit behind internal `expect`/`actual` declarations and are not
-part of the public surface; the barcode generator is pure common code with no platform
-implementation at all.
+Public API for the scannerKit library. All composables, data types, and enums live in this package.
+The scanner's platform implementations sit behind internal `expect`/`actual` declarations and are
+not part of the public surface. The barcode generator is in the same package but in the
+`scanner-generator` module, which this one exports: pure common code with no platform implementation
+at all.
 
 Scanning entry points:
 
@@ -128,19 +138,8 @@ Scanning entry points:
 - [CameraUnavailableReason] — why a viewfinder could not be shown, reported through the
   `onCameraUnavailable` callback and the `cameraUnavailableContent` slot of both composables
 
-Generation entry points:
-
-- [encodeBarcode] — encodes text or bytes as a [BarcodeMatrix]; returns a [BarcodeEncodingResult]
-  and never throws
-- [BarcodeEncodingError] — why a value could not be encoded, one subtype per reason; its `message`
-  never contains the payload
-- [BarcodeMatrix] and [QuietZone] — the immutable grid of modules and its recommended margin
-- [BarcodeOptions] — character set, ECI and the per-format options: [QrCodeOptions],
-  [DataMatrixOptions], [AztecOptions], [Pdf417Options], [Code128Options] and [Code39Options]
-- [BarcodeImage] — encodes and draws a barcode, or draws an already-encoded [BarcodeMatrix]
-- [BarcodeStyle] — colours, quiet zone and [BarcodeScaling] for every renderer
-- [rememberBarcodePainter] and [drawBarcode] — a `Painter` and the `DrawScope` primitive
-- [toSvg], [toPng] and [toImageBitmap] — export a [BarcodeMatrix] without composition
+Generation entry points (`encodeBarcode`, `BarcodeMatrix`, `BarcodeImage`, `BarcodeStyle`, `toSvg`,
+`toPng` and the rest) are documented in the `scanner-generator` module.
 
 Notes that apply across the API:
 
@@ -153,8 +152,4 @@ Notes that apply across the API:
   [BarcodeFormat.UPC_A] was requested and [BarcodeFormat.EAN_13] was not, such a payload is reported
   as [BarcodeFormat.UPC_A] with the leading zero stripped; if both were requested it is ambiguous
   and stays [BarcodeFormat.EAN_13].
-- [BarcodeFormat.allFormats] is also exactly the set of formats [encodeBarcode] can generate;
-  [BarcodeFormat.UNKNOWN] gives [BarcodeEncodingError.UnsupportedFormat].
-- Every generation option class is immutable, compares by value, has a `copy(...)` and a `Default`,
-  and never throws from its constructor: an out-of-range option is reported by [encodeBarcode] as
-  [BarcodeEncodingError.InvalidOption], and only when the requested format reads it.
+- [BarcodeFormat.allFormats] is also exactly the set of formats `encodeBarcode` can generate.

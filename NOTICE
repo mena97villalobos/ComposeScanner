@@ -8,10 +8,15 @@ the Apache License, Version 2.0 (see the LICENSE file in this repository).
 THIRD-PARTY DEPENDENCIES
 ================================================================================
 
-Apart from the source code listed in section 4, which is compiled into every
-published artifact, the published artifacts declare the dependencies listed
-below. Consumers resolve them transitively and are therefore bound by the
-corresponding licences.
+Apart from the source code listed in section 4, which is compiled into the
+scanner-generator artifacts (and so reaches every scanner consumer too) and
+into scannerKit.xcframework, the published artifacts declare the dependencies
+listed below. Consumers resolve them transitively and are therefore bound by
+the corresponding licences.
+
+The scanner-generator artifacts declare only the Kotlin standard library and
+Compose Multiplatform runtime, ui and foundation. Everything else below, ML Kit
+included, comes only with the scanner artifacts.
 
 --------------------------------------------------------------------------------
 1. Apache License, Version 2.0
@@ -60,10 +65,12 @@ distributed under, and governed by:
     Google APIs Terms of Service
                                https://developers.google.com/terms
 
-ComposeScanner's Android implementation uses ML Kit for barcode decoding.
-Any application that depends on the Android artifact of this library therefore
-inherits those terms and is responsible for complying with them, in addition to
-the Apache-2.0 licence covering ComposeScanner's own code. The Apache-2.0
+ComposeScanner's Android scanner implementation uses ML Kit for barcode
+decoding. Any application that depends on the Android artifact of the scanner
+(com.mena97villalobos:scanner) therefore inherits those terms and is
+responsible for complying with them, in addition to the Apache-2.0 licence
+covering ComposeScanner's own code. An application that depends only on
+com.mena97villalobos:scanner-generator does not receive ML Kit. The Apache-2.0
 licence of this project does NOT extend to, and cannot relicense, these
 components.
 
@@ -97,9 +104,10 @@ agreements that apply to the consuming application.
 4. Third-party source code included in this product (Apache License, Version 2.0)
 --------------------------------------------------------------------------------
 
-The barcode generator (scanner/src/commonMain/kotlin/com/mena97villalobos/scanner/encoding/)
-contains Kotlin code ported from ZXing ("Zebra Crossing"). It is compiled into every published
-artifact, including scannerKit.xcframework.
+The barcode generator (scanner-generator/src/commonMain/kotlin/com/mena97villalobos/scanner/encoding/)
+contains Kotlin code ported from ZXing ("Zebra Crossing"). It is compiled into the
+scanner-generator artifacts, on which the scanner artifacts depend, and into
+scannerKit.xcframework.
 
 ZXing — Copyright ZXing authors — https://github.com/zxing/zxing
     Ported from tag zxing-3.5.4 (commit f651b0a0375676e47144f73397dddff8868b0e4c), plus the

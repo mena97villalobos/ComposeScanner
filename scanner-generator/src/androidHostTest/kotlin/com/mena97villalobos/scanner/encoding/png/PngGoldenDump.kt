@@ -9,7 +9,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 
 /**
- * Writes `scanner/build/goldens/PngGoldens.kt` from [PngGoldenCases], for copying over
+ * Writes `scanner-generator/build/goldens/PngGoldens.kt` from [PngGoldenCases], for copying over
  * `commonTest/.../encoding/png/PngGoldens.kt` after a deliberate change to the PNG writer. Each
  * case is first decoded with `javax.imageio` so a broken file is never written; the pixel-level
  * checks of the same cases are in [PngImageIoTest].

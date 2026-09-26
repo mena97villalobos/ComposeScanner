@@ -7,9 +7,9 @@ A **Kotlin Multiplatform** library for Android and iOS, built on top of Compose 
 | Android | CameraX 1.6.2 | ML Kit Barcode Scanning 17.3.0 | shared Kotlin code |
 | iOS | AVFoundation | `AVCaptureMetadataOutput` + Vision (Codabar only) | shared Kotlin code |
 
-Generation is pure Kotlin in `commonMain`, ported from the ZXing 3.5.4 encoders. Both platforms run the same code and produce the same symbol, module for module, and generation adds no runtime dependency.
+Generation is pure Kotlin in `commonMain`, ported from the ZXing 3.5.4 encoders. Every platform runs the same code and produces the same symbol, module for module, and generation adds no runtime dependency. It lives in its own module and artifact, `scanner-generator`, with no camera dependency and no permission; `scanner` depends on it, so this README documents both.
 
-- **Maven coordinate:** `com.mena97villalobos:scanner:2.0.0` — published to **GitHub Packages**, which requires an access token even though the repository is public. See [Installation](#installation).
+- **Maven coordinates:** `com.mena97villalobos:scanner:2.0.0` (scanning, plus generation from the next major) and, from the next major, `com.mena97villalobos:scanner-generator` (generation only, no camera, no permission) — published to **GitHub Packages**, which requires an access token even though the repository is public. See [Installation](#installation).
 - **iOS XCFramework:** `scannerKit`, attached to every GitHub Release as `scannerKit.xcframework.zip`.
 - **API reference:** <https://mena97villalobos.github.io/ComposeScanner/>
 - **Step-by-step integration guide:** [ComposeScanner wiki](https://github.com/mena97villalobos/ComposeScanner/wiki) → [Getting Started](https://github.com/mena97villalobos/ComposeScanner/wiki/Getting-Started)
@@ -84,9 +84,9 @@ The camera keeps running after a selection — nothing pauses on its own. Remove
 | Compose Multiplatform | **1.12.1** or newer | `runtime`, `ui` and `foundation` 1.12.1 are exposed as `api` dependencies |
 | JDK (to build the library) | **17** | see [CONTRIBUTING.md](../CONTRIBUTING.md) |
 
-The iOS demo app in this repository builds with a deployment target of 18.2, so 14.x/15.x are the framework's declared floor rather than a tested configuration. iOS targets published: `iosArm64` and `iosSimulatorArm64`. `iosX64` (the Intel simulator) was dropped in 2.0.0 — Compose Multiplatform 1.11 stopped publishing iosX64 artifacts, so the target can no longer be built. Apple silicon simulators use `iosSimulatorArm64`. There is no desktop, web, or plain-JVM target.
+The iOS demo app in this repository builds with a deployment target of 18.2, so 14.x/15.x are the framework's declared floor rather than a tested configuration. iOS targets published: `iosArm64` and `iosSimulatorArm64`. `iosX64` (the Intel simulator) was dropped in 2.0.0 — Compose Multiplatform 1.11 stopped publishing iosX64 artifacts, so the target can no longer be built. Apple silicon simulators use `iosSimulatorArm64`. The scanner has no desktop, web, or plain-JVM target.
 
-**Generation has no extra requirements.** Drawing or exporting a barcode needs no camera, no permission and no `Info.plist` entry, and it works on every iOS version the framework supports: only Codabar *scanning* needs iOS 15.
+**Generation has no extra requirements.** Drawing or exporting a barcode needs no camera, no permission and no `Info.plist` entry, and it works on every iOS version the framework supports: only Codabar *scanning* needs iOS 15. The `scanner-generator` artifact also targets desktop (`jvm`) and the web (`wasmJs`), with the same Compose Multiplatform 1.12.1 floor and, on Android, the same `minSdk`, `compileSdk` and AGP requirements as above.
 
 ---
 
@@ -164,13 +164,30 @@ dependencies {
 
 Both use the same coordinate. `com.mena97villalobos:scanner` is the root Kotlin Multiplatform module; Gradle Module Metadata resolves it to the platform module your target needs — `scanner-android`, `scanner-iosarm64` or `scanner-iossimulatorarm64`. Those names show up in dependency reports and in the GitHub Packages listing; depend on the root coordinate, not on them.
 
-The following are `api` dependencies and therefore land on your compile classpath: `org.jetbrains.compose.runtime:runtime`, `org.jetbrains.compose.ui:ui` and `org.jetbrains.compose.foundation:foundation` (1.12.1). `kotlinx-coroutines-core` 1.11.0 and the Kotlin stdlib are `implementation`/runtime dependencies.
+The following are `api` dependencies and therefore land on your compile classpath: `com.mena97villalobos:scanner-generator` (the generator, same version; from the next major), `org.jetbrains.compose.runtime:runtime`, `org.jetbrains.compose.ui:ui` and `org.jetbrains.compose.foundation:foundation` (1.12.1). `kotlinx-coroutines-core` 1.11.0 and the Kotlin stdlib are `implementation`/runtime dependencies.
+
+#### Only drawing barcodes: `scanner-generator`
+
+From the next major release, an app that draws or exports barcodes but never scans depends on the generator alone:
+
+```kotlin
+// build.gradle.kts
+kotlin {
+    sourceSets {
+        commonMain.dependencies {
+            implementation("com.mena97villalobos:scanner-generator:<version>")
+        }
+    }
+}
+```
+
+It holds everything under [Generating barcodes](#generating-barcodes) and [Generation API](#generation-api), plus `BarcodeFormat`, in the same package `com.mena97villalobos.scanner`, so switching between the two artifacts changes no import. Its only dependencies are the Kotlin stdlib and Compose `runtime`, `ui` and `foundation` 1.12.1 (`api`): **no CameraX, no ML Kit, no Play Services, and no manifest entries**, so your merged manifest gains no `CAMERA` permission and no camera feature, and ML Kit's terms do not apply. It targets Android, `iosArm64`, `iosSimulatorArm64`, desktop (`jvm`) and the web (`wasmJs`); Gradle resolves it to `scanner-generator-android`, `-iosarm64`, `-iossimulatorarm64`, `-jvm` or `-wasm-js`. Do not declare both artifacts at different versions: `scanner` already depends on `scanner-generator` at its own version.
 
 Each release also dispatches a `library-released` event to [`mena97villalobos/ComposeLibsBom`](https://github.com/mena97villalobos/ComposeLibsBom); if you use that BOM, consult its own documentation for the platform coordinate.
 
 ### 3. Android setup
 
-**You do not need to declare the camera permission.** The library's own manifest declares it and the manifest merger folds it into your app:
+**You do not need to declare the camera permission.** The `scanner` artifact's own manifest declares it and the manifest merger folds it into your app (`scanner-generator` declares nothing, so a draw-only app skips this section):
 
 ```xml
 <uses-permission android:name="android.permission.CAMERA" />
@@ -178,7 +195,7 @@ Each release also dispatches a `library-released` event to [`mena97villalobos/Co
 <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 ```
 
-Know that this happens: **any app depending on this library ships the `CAMERA` permission**, and Play Store listings will show it. The two `uses-feature` entries are declared `required="false"` deliberately — a bare `CAMERA` permission makes Play infer `android.hardware.camera` as *required*, which would hide every consumer from camera-less devices (Chromebooks, TVs, some tablets). If your app genuinely requires a camera, re-declare the feature in your own manifest with `android:required="true"`; the merger ORs the flag, so `true` wins.
+Know that this happens: **any app depending on `scanner` ships the `CAMERA` permission**, and Play Store listings will show it. The two `uses-feature` entries are declared `required="false"` deliberately — a bare `CAMERA` permission makes Play infer `android.hardware.camera` as *required*, which would hide every consumer from camera-less devices (Chromebooks, TVs, some tablets). If your app genuinely requires a camera, re-declare the feature in your own manifest with `android:required="true"`; the merger ORs the flag, so `true` wins.
 
 At runtime the library requests `CAMERA` itself on first composition and re-reads the grant on every `ON_RESUME`, so a user who grants it in system Settings and comes back sees the viewfinder immediately. **The hosting activity must be a `ComponentActivity`** (the standard Compose host) because the request goes through the Activity Result API.
 
@@ -213,6 +230,8 @@ kotlin {
     }
 }
 ```
+
+From the next major release the generator's Swift API (`encodeBarcode`, `toPng`, `toSvg`, …) belongs to `scanner-generator`, and `export` is not transitive. If Swift must call the generator through your framework, export it too: `export("com.mena97villalobos:scanner-generator:<version>")`, with a matching `api(...)` dependency. The `scannerKit` XCFramework already exports both modules.
 
 The scanner UI is hosted from Kotlin and embedded in SwiftUI/UIKit like any Compose Multiplatform screen:
 
@@ -250,11 +269,12 @@ Inside this repository (and only here), the demo app depends on the module direc
 ```kotlin
 // settings.gradle.kts
 enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
+include(":scanner-generator")
 include(":scanner")
 
 // composeApp/build.gradle.kts
 commonMain.dependencies {
-    implementation(projects.scanner)   // typesafe accessor for project(":scanner")
+    implementation(projects.scanner)   // typesafe accessor for project(":scanner"); brings :scanner-generator
 }
 ```
 
@@ -1126,7 +1146,7 @@ produces a symbol that scans back to the same `rawValue` and `format`, so one ph
 
 ## Using the generator from Swift
 
-The data layer of the generator is plain Kotlin, so Swift sees it in the `scannerKit` XCFramework, or in your own KMP framework if it `export()`s the library (see [4. iOS setup](#4-ios-setup)). The composables are not exported, as for the scanner.
+The data layer of the generator is plain Kotlin, so Swift sees it in the `scannerKit` XCFramework (which exports `scanner-generator`), or in your own KMP framework if it `export()`s `scanner-generator` (see [4. iOS setup](#4-ios-setup)). The composables are not exported, as for the scanner.
 
 ```swift
 import scannerKit
@@ -1240,14 +1260,14 @@ Use a physical Android phone or iPhone plus something to scan (a printed barcode
 
 This library's own code is Apache-2.0 (see [LICENSE](../LICENSE)). Its dependencies are not all open source — the full breakdown is in [NOTICE](../NOTICE), and the parts that affect Android consumers are:
 
-- **ML Kit is proprietary.** `com.google.mlkit:barcode-scanning` and the `com.google.android.gms:play-services-*` artifacts it drags in are **not** open source. They are governed by the [ML Kit Terms of Service](https://developers.google.com/ml-kit/terms) and the Google APIs Terms of Service. Apache-2.0 covers this project's code only; it cannot and does not relicense those components. Depending on the Android artifact means accepting those terms.
+- **ML Kit is proprietary.** `com.google.mlkit:barcode-scanning` and the `com.google.android.gms:play-services-*` artifacts it drags in are **not** open source. They are governed by the [ML Kit Terms of Service](https://developers.google.com/ml-kit/terms) and the Google APIs Terms of Service. Apache-2.0 covers this project's code only; it cannot and does not relicense those components. Depending on the `scanner` Android artifact means accepting those terms; `scanner-generator` alone does not bring ML Kit or any of the libraries below.
 - **The transitive graph is substantial.** Resolving `scanner-android` also brings in `play-services-mlkit-barcode-scanning`, `play-services-base`, `play-services-basement`, `play-services-tasks`, `firebase-components`, `firebase-encoders*`, `com.google.android.datatransport:*` and `com.google.android.odml:image`. Expect a few MB of APK growth from the barcode model and these libraries, and check `./gradlew :yourApp:dependencies` before assuming a conflict-free upgrade of your own Play Services versions.
 - **OSS notices.** Apps shipping ML Kit and Play Services are expected to surface those SDKs' open-source notices in-app; the supported route is the [Play services OSS licences plugin](https://developers.google.com/android/guides/opensource).
 - **iOS pays none of this.** The iOS implementation uses only Apple system frameworks (AVFoundation, Vision, CoreGraphics, UIKit) — no ML Kit, no Play Services, and no Apple code redistributed in the published artifacts.
 
 ### The barcode generator: ZXing-derived code
 
-- **The generator contains code ported from [ZXing](https://github.com/zxing/zxing)** ("Zebra Crossing", Apache-2.0), tag `zxing-3.5.4` plus the Aztec reference-grid fix from zxing/zxing#2116. The port lives in `scanner/src/commonMain/kotlin/com/mena97villalobos/scanner/encoding/` and is compiled into every published artifact, including `scannerKit.xcframework`. Each ported file keeps ZXing's copyright header and says what was changed.
+- **The generator contains code ported from [ZXing](https://github.com/zxing/zxing)** ("Zebra Crossing", Apache-2.0), tag `zxing-3.5.4` plus the Aztec reference-grid fix from zxing/zxing#2116. The port lives in `scanner-generator/src/commonMain/kotlin/com/mena97villalobos/scanner/encoding/` and is compiled into the `scanner-generator` artifacts, which every `scanner` consumer receives too, and into `scannerKit.xcframework`. Each ported file keeps ZXing's copyright header and says what was changed.
 - **The Data Matrix and PDF417 encoders derive from Barcode4J.** `NOTICE` section 4 reproduces the Barcode4J notice that ZXing carries, as section 4(d) of the Apache License requires. If your app shows open-source notices, include this library's `NOTICE`.
 - **No ZXing binary is shipped.** `com.google.zxing:core` is used only by the library's tests, as a decoding oracle; CI fails if it reaches the published Android POM or Gradle module metadata.
 - **Trademark.** QR Code is a registered trademark of DENSO WAVE INCORPORATED.
@@ -1287,7 +1307,6 @@ Generation:
 - **No ITF bearer bars**, and no ITF-14 check-digit validation.
 - **No DMRE** (Data Matrix rectangular extensions) and **no MicroPDF417**, Macro PDF417, Aztec runes or Structured Append.
 - **UPC-E needs the 7- or 8-digit form.** A 12-digit UPC-A is not compressed to UPC-E for you.
-- **Generation ships in the `scanner` artifact.** An Android app that only generates barcodes still merges the `CAMERA` permission and depends on ML Kit and CameraX.
 
 Both:
 
@@ -1303,7 +1322,9 @@ Both:
 
 **The toolchain goes up; existing code does not change.** No declaration was removed or renamed,
 so code written against 2.0.0 compiles unchanged. The release adds barcode generation (see
-[Generating barcodes](#generating-barcodes)), which is purely additive. What moves is the build an
+[Generating barcodes](#generating-barcodes)), which is purely additive. It ships in the new
+`scanner-generator` artifact, which `scanner` depends on, so a scanner consumer needs no new
+dependency line; `BarcodeFormat` moved there too, in the same package. What moves is the build an
 app needs to consume the library, because the library now builds with Android Gradle Plugin 9,
 Kotlin 2.4.20 and Compose Multiplatform 1.12.1.
 
@@ -1416,39 +1437,42 @@ Behavioural changes worth knowing about when you upgrade: `formats` now takes ef
 ## Architecture overview
 
 ```
-scanner/src/
-  commonMain/       Public API: BarcodeScanner, CameraPreview, BarcodeResult,
-                    BarcodeFormat, BarcodeRect, CameraUnavailableReason,
-                    tooltip layout/collision logic, internal expect declarations;
-                    the generator's public API: encodeBarcode, BarcodeMatrix, the options,
-                    BarcodeStyle, BarcodeImage, drawBarcode, toSvg, toPng
+scanner-generator/src/            (artifact com.mena97villalobos:scanner-generator)
+  commonMain/       The generator's public API: BarcodeFormat, encodeBarcode, BarcodeMatrix,
+                    the options, BarcodeStyle, BarcodeImage, drawBarcode, toSvg, toPng
     …/scanner/encoding/   The generator's internals (all internal, no platform code):
                     Dispatch, TextBytes, OptionsValidation, SymbolDefaults,
                     common/ (BitArray, Galois fields, Reed-Solomon), qrcode/, datamatrix/,
                     aztec/, pdf417/, upcean/, linear/ (ported from ZXing 3.5.4),
                     render/, raster/, png/ (layout, SVG, rasteriser, PNG writer)
+  commonTest/       Generator unit tests, ported ZXing tests and golden matrices, which run on
+                    the Android host, the desktop JVM and iOS (and compile for wasmJs)
+  androidHostTest/  ZXing parity and decoding-oracle tests
+  iosTest/          Apple Vision decoding-oracle tests, BarcodeImage UI tests
+
+scanner/src/                      (artifact com.mena97villalobos:scanner; api(scanner-generator))
+  commonMain/       Public API: BarcodeScanner, CameraPreview, BarcodeResult, BarcodeRect,
+                    CameraUnavailableReason, tooltip layout/collision logic,
+                    internal expect declarations
   androidMain/      CameraX + ML Kit actuals, permission handling, preview-crop geometry
   iosMain/          AVFoundation + Vision actuals, permission handling, preview container view
-  commonTest/       Shared unit tests (format subsets, filter normalization,
-                    result semantics, tooltip placement); generator unit tests, ported
-                    ZXing tests and golden matrices, which run on the JVM and on iOS
-  androidHostTest/  JVM-hosted tests (Android format mapping, FILL_CENTER geometry);
-                    ZXing parity and decoding-oracle tests for the generator
-  iosTest/          iOS unit tests (AVFoundation format mapping, UPC-A disambiguation);
-                    Apple Vision decoding-oracle tests for the generator
+  commonTest/       Shared unit tests (filter normalization, result semantics, tooltip placement)
+  androidHostTest/  JVM-hosted tests (Android format mapping, FILL_CENTER geometry)
+  iosTest/          iOS unit tests (AVFoundation format mapping, UPC-A disambiguation)
 ```
 
-The public surface is entirely in `commonMain`. **Scanning** sits behind `internal expect`/`actual` (`PlatformBarcodeScanner`, `PlatformCameraPreview`), and platform code never leaks into the common API. **Generation** has no `expect`/`actual` at all: it is pure Kotlin in `commonMain`, so both platforms run the same code. `encodeBarcode` checks the input, turns text into bytes (`SymbolInput`, with an optional ECI) and hands it to one format encoder. Every encoder returns a `BarcodeMatrix` or throws an internal `EncodeFailure`, which becomes a `BarcodeEncodingResult.Failure`; any other exception becomes `Unexpected`, so the host app never crashes. The `encoding/` package does not reference camera code, so it can move to a separate artifact later without an API change. The decision and the alternatives are recorded in [docs/adr/0001-pure-kotlin-barcode-generation.md](../docs/adr/0001-pure-kotlin-barcode-generation.md).
+The public surface is entirely in `commonMain`. **Scanning** sits behind `internal expect`/`actual` (`PlatformBarcodeScanner`, `PlatformCameraPreview`), and platform code never leaks into the common API. **Generation** has no `expect`/`actual` at all: it is pure Kotlin in `commonMain`, so both platforms run the same code. `encodeBarcode` checks the input, turns text into bytes (`SymbolInput`, with an optional ECI) and hands it to one format encoder. Every encoder returns a `BarcodeMatrix` or throws an internal `EncodeFailure`, which becomes a `BarcodeEncodingResult.Failure`; any other exception becomes `Unexpected`, so the host app never crashes. The generator references no camera code, so it lives in its own module, `scanner-generator`, which `scanner` depends on with `api` and the `scannerKit` framework exports; nothing about the API changed when it moved. The decisions and the alternatives are recorded in [docs/adr/0001-pure-kotlin-barcode-generation.md](../docs/adr/0001-pure-kotlin-barcode-generation.md) and [docs/adr/0002-the-generator-is-its-own-artifact.md](../docs/adr/0002-the-generator-is-its-own-artifact.md).
 
 The generator is tested against two independent decoders: ZXing 3.5.4 (a test-only dependency of `androidHostTest`, also used for bit-exact comparison with ZXing's writers) and Apple Vision (in `iosTest`, on a booted simulator). The deliberate differences from ZXing, such as the Data Matrix 144×144 fix, are listed with their tests in the [ADR](../docs/adr/0001-pure-kotlin-barcode-generation.md#deliberate-deviations-from-zxing); [CHANGELOG.md](../CHANGELOG.md) lists the ones you will notice.
 
 Tests run as:
 
 ```shell
-./gradlew :scanner:testAndroidHostTest      # commonTest + androidHostTest
-./gradlew :scanner:iosSimulatorArm64Test    # commonTest + iosTest (macOS, Apple silicon)
-./gradlew :scanner:iosSimulatorArm64Test -Pscanner.iosSimulator=<UDID>   # same, on a booted simulator: Vision tests enforced
-./gradlew :scanner:lint
+./gradlew :scanner-generator:testAndroidHostTest :scanner:testAndroidHostTest   # commonTest + androidHostTest
+./gradlew :scanner-generator:jvmTest                                            # the generator's commonTest on the desktop JVM
+./gradlew :scanner-generator:iosSimulatorArm64Test :scanner:iosSimulatorArm64Test   # commonTest + iosTest (macOS, Apple silicon)
+./gradlew :scanner-generator:iosSimulatorArm64Test -Pscanner.iosSimulator=<UDID>   # same, on a booted simulator: Vision tests enforced
+./gradlew :scanner-generator:lint :scanner:lint
 ```
 
 `scanner/src/androidDeviceTest/` is wired up in `build.gradle.kts` but currently contains no sources.

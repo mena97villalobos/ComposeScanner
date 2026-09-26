@@ -3,8 +3,11 @@
 The whole release is driven by `.github/workflows/release.yml`. There is nothing
 to run locally.
 
-- **Library coordinate:** `com.mena97villalobos:scanner:<version>`
-- **iOS XCFramework:** `scannerKit`
+- **Library coordinates:** `com.mena97villalobos:scanner:<version>` (scanning, and generation
+  through its dependency) and `com.mena97villalobos:scanner-generator:<version>` (generation only;
+  no camera, no permission). Both are released together, always at the same version, from the
+  same tag.
+- **iOS XCFramework:** `scannerKit` (built by `scanner`, exporting `scanner-generator`)
 - **Distribution:** GitHub Packages (Maven). Maven Central is the eventual home,
   but we have no Sonatype account and no GPG key today — see
   [Moving to Maven Central](#moving-to-maven-central-later).
@@ -30,7 +33,7 @@ must be an ancestor of `origin/main`; tags on a side branch are rejected by the
 ### Procedure
 
 1. Land everything you want in the release on `main`.
-2. Make sure `README.md` and `scanner/README.md` describe the new public API.
+2. Make sure `README.md` and `scanner/README.md` describe the new public API of both modules.
 3. Tag the exact commit on `main` and push the tag:
 
    ```shell
@@ -54,8 +57,8 @@ The design goal is that a release is either fully live or not visible at all.
 | Job | Runner | What it does | Idempotent? |
 |---|---|---|---|
 | `validate` | ubuntu | Resolves the tag, checks the tag format, checks the tag is reachable from `origin/main`, and fails fast if the version already exists in GitHub Packages | yes |
-| `build` | ubuntu | Lint, common + Android host tests, iOS compilation, demo APK, Dokka HTML; stages the release assets and creates the GitHub Release **as a draft** | yes |
-| `publish` | **macOS** | iOS simulator tests, assembles + zips the XCFramework, attaches it to the draft, then publishes **every** Maven publication to GitHub Packages | **no** — the publish step is the one irreversible action |
+| `build` | ubuntu | Lint, common + Android host tests, the generator's desktop tests and wasm compilation, iOS compilation, demo APK, Dokka HTML of both modules; stages the release assets and creates the GitHub Release **as a draft** | yes |
+| `publish` | **macOS** | iOS simulator tests, assembles + zips the XCFramework, attaches it to the draft, then publishes **every** Maven publication of both modules to GitHub Packages | **no** — the publish step is the one irreversible action |
 | `deploy-pages` | ubuntu | Deploys the Dokka HTML to GitHub Pages | yes |
 | `finalize` | ubuntu | `gh release edit <tag> --draft=false` — the release becomes public here | yes |
 | `notify-bom` | ubuntu | `repository_dispatch` to `ComposeLibsBom` so the BOM picks up the new version | yes |
@@ -66,9 +69,11 @@ Two properties matter and should not be undone:
   `kotlinMultiplatform` module is the one consumers actually depend on
   (`com.mena97villalobos:scanner:<v>`); the `-android` / `-iosarm64` / … modules
   are what it resolves *to*. Publishing them from separate jobs meant a failure
-  between the two left a public release whose coordinate did not resolve. A
-  single `:scanner:publishAllPublicationsToGitHubPackagesRepository` publishes
-  them together. macOS is required for the XCFramework anyway, and it builds the
+  between the two left a public release whose coordinate did not resolve. One
+  Gradle invocation of `:scanner-generator:publishAllPublicationsToGitHubPackagesRepository`
+  and `:scanner:publishAllPublicationsToGitHubPackagesRepository` publishes them
+  together — and `scanner` together with the `scanner-generator` version its POM
+  names. macOS is required for the XCFramework anyway, and it builds the
   Android AAR fine.
 - **The release is a draft until `finalize`.** `finalize` needs both `publish`
   and `deploy-pages`, so nothing becomes visible until the artifacts are live.
@@ -136,15 +141,24 @@ GitHub Packages **never** lets you overwrite an existing version. To re-publish
 the same version you must delete it first. The `validate` job checks for this up
 front so you find out in 30 seconds rather than 20 minutes.
 
-Every release publishes several Maven packages; a re-publish needs **all** of
+Every release publishes ten Maven packages; a re-publish needs **all** of
 them gone:
 
 ```
-com.mena97villalobos.scanner                     # root kotlinMultiplatform module
+com.mena97villalobos.scanner                               # root kotlinMultiplatform module
 com.mena97villalobos.scanner-android
 com.mena97villalobos.scanner-iosarm64
 com.mena97villalobos.scanner-iossimulatorarm64
+com.mena97villalobos.scanner-generator                     # root kotlinMultiplatform module
+com.mena97villalobos.scanner-generator-android
+com.mena97villalobos.scanner-generator-iosarm64
+com.mena97villalobos.scanner-generator-iossimulatorarm64
+com.mena97villalobos.scanner-generator-jvm
+com.mena97villalobos.scanner-generator-wasm-js
 ```
+
+The `validate` job's duplicate-version guard checks `scanner`, `scanner-android`,
+`scanner-generator` and `scanner-generator-android`.
 
 List what exists:
 
@@ -213,6 +227,12 @@ Then:
 implementation("com.mena97villalobos:scanner:1.1.0")
 ```
 
+or, for an app that only draws barcodes (from the first release that has the generator):
+
+```kotlin
+implementation("com.mena97villalobos:scanner-generator:<version>")
+```
+
 ---
 
 ## 6. Release assets
@@ -220,7 +240,7 @@ implementation("com.mena97villalobos:scanner:1.1.0")
 | Asset | What it is |
 |---|---|
 | `scannerKit.xcframework.zip` | The iOS XCFramework, for consumers not using Gradle/KMP |
-| `scannerKit-docs-<version>.zip` | The Dokka HTML API reference (also live on GitHub Pages) |
+| `scannerKit-docs-<version>.zip` | The Dokka HTML API reference of both modules (also live on GitHub Pages) |
 | `composescanner-demo-<version>-debug.apk` | The demo app |
 
 The demo APK is **debug-signed**. There is no release keystore and no signing
@@ -239,11 +259,13 @@ Nothing about the workflow shape has to change. When a Sonatype account and a
 GPG key exist:
 
 1. Add the Central repository alongside `GitHubPackages` in the `publishing { }`
-   block of `scanner/build.gradle.kts`, and apply the `signing` plugin.
+   block of the root `build.gradle.kts` (it configures every published module), and
+   apply the `signing` plugin.
 2. Nothing to do for POM metadata — as of v1.1.0 every publication already carries
    the name, description, url, inceptionYear, licenses, developers, scm and
    issueManagement blocks Central requires, and a `-javadoc` and `-sources` jar.
-   Verify with `./gradlew :scanner:generatePomFileForKotlinMultiplatformPublication`.
+   Verify with `./gradlew :scanner-generator:generatePomFileForKotlinMultiplatformPublication
+   :scanner:generatePomFileForKotlinMultiplatformPublication`.
 3. Add the Sonatype username/password and GPG key/passphrase as repository
    secrets, and add one more publish step to the `publish` job.
 

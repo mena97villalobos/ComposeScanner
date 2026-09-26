@@ -47,27 +47,74 @@ jobs:
           restore-keys: konan-${{ runner.os }}-
 
       - name: Lint
-        run: ./gradlew :scanner:lint
+        run: ./gradlew :scanner-generator:lint :scanner:lint
 
       - name: Unit tests (common + Android host)
-        run: ./gradlew :scanner:testAndroidHostTest
+        run: ./gradlew :scanner-generator:testAndroidHostTest :scanner:testAndroidHostTest
+
+      # The generator also targets desktop (jvm) and the web (wasmJs). Its commonTest runs on the
+      # JVM, which checks the goldens on one more platform. On wasm it only compiles: Compose's
+      # Skia runtime (skiko.mjs) loads only in a browser, not under Node, and no browser test
+      # runner is provisioned, the same choice ComposeDesignSystem made for its wasm target.
+      - name: Generator on desktop and web
+        run: >
+          ./gradlew
+          :scanner-generator:jvmTest
+          :scanner-generator:compileKotlinWasmJs
+          :scanner-generator:compileTestKotlinWasmJs
 
       # The barcode generator is a Kotlin port of ZXing; com.google.zxing:core is only the tests'
-      # decoding oracle (androidHostTest). Fail if it ever reaches the published Android POM or
-      # Gradle module metadata, which is what consumers resolve.
+      # decoding oracle (androidHostTest). Fail if it ever reaches either module's published Android POM
+      # or Gradle module metadata, which is what consumers resolve.
       - name: ZXing stays test-only
         run: |
-          ./gradlew :scanner:generatePomFileForAndroidPublication :scanner:generateMetadataFileForAndroidPublication
-          test -s scanner/build/publications/android/pom-default.xml
-          test -s scanner/build/publications/android/module.json
-          if grep -q "com.google.zxing" scanner/build/publications/android/pom-default.xml scanner/build/publications/android/module.json; then
-            echo "::error::com.google.zxing leaked into the published Android POM or module metadata; it must stay test-only."
+          ./gradlew \
+            :scanner-generator:generatePomFileForAndroidPublication :scanner-generator:generateMetadataFileForAndroidPublication \
+            :scanner:generatePomFileForAndroidPublication :scanner:generateMetadataFileForAndroidPublication
+          for module in scanner-generator scanner; do
+            pom="$module/build/publications/android/pom-default.xml"
+            meta="$module/build/publications/android/module.json"
+            test -s "$pom"
+            test -s "$meta"
+            if grep -q "com.google.zxing" "$pom" "$meta"; then
+              echo "::error::com.google.zxing leaked into the published Android POM or module metadata of $module; it must stay test-only."
+              exit 1
+            fi
+          done
+
+      # The reason scanner-generator exists: an app that only draws barcodes must not inherit the
+      # scanner's camera stack or its CAMERA permission. Fail if the generator's Android POM or
+      # module metadata names CameraX or ML Kit, or if its AAR's manifest declares a permission or
+      # a hardware feature (the manifest merger would hand either to every consuming app).
+      - name: Generator stays camera-free
+        run: |
+          ./gradlew \
+            :scanner-generator:generatePomFileForAndroidPublication \
+            :scanner-generator:generateMetadataFileForAndroidPublication \
+            :scanner-generator:bundleAndroidMainAar
+          pom=scanner-generator/build/publications/android/pom-default.xml
+          meta=scanner-generator/build/publications/android/module.json
+          aar=scanner-generator/build/outputs/aar/scanner-generator.aar
+          test -s "$pom"
+          test -s "$meta"
+          test -s "$aar"
+          if grep -Eq "androidx\.camera|com\.google\.mlkit" "$pom" "$meta"; then
+            echo "::error::scanner-generator's Android POM or module metadata names CameraX or ML Kit; it must stay camera-free."
+            exit 1
+          fi
+          manifest=$(unzip -p "$aar" AndroidManifest.xml)
+          test -n "$manifest"
+          if printf '%s' "$manifest" | grep -Eq "uses-permission|uses-feature"; then
+            echo "::error::scanner-generator's AAR manifest declares a permission or feature, which every consuming app would inherit."
             exit 1
           fi
 
       - name: Compile iOS Kotlin (main + test)
         run: >
           ./gradlew
+          :scanner-generator:compileKotlinIosArm64
+          :scanner-generator:compileKotlinIosSimulatorArm64
+          :scanner-generator:compileTestKotlinIosSimulatorArm64
           :scanner:compileKotlinIosArm64
           :scanner:compileKotlinIosSimulatorArm64
           :scanner:compileTestKotlinIosSimulatorArm64
@@ -118,4 +165,8 @@ jobs:
       - name: Unit tests (iOS simulator)
         env:
           SIMULATOR_UDID: ${{ steps.sim.outputs.udid }}
-        run: ./gradlew :scanner:iosSimulatorArm64Test -Pscanner.iosSimulator="$SIMULATOR_UDID"
+        run: >
+          ./gradlew
+          :scanner-generator:iosSimulatorArm64Test
+          :scanner:iosSimulatorArm64Test
+          -Pscanner.iosSimulator="$SIMULATOR_UDID"

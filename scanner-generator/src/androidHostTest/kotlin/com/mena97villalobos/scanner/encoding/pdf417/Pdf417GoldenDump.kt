@@ -11,7 +11,7 @@ import kotlin.test.assertEquals
 import kotlin.test.fail
 
 /**
- * Writes `scanner/build/goldens/Pdf417Goldens.kt` from [PDF417_GOLDEN_INPUTS], after checking each
+ * Writes `scanner-generator/build/goldens/Pdf417Goldens.kt` from [PDF417_GOLDEN_INPUTS], after checking each
  * symbol bit for bit against ZXing 3.5.4 (at one module per row). Copy the file into
  * `commonTest/.../encoding/pdf417/` to refresh the goldens.
  *

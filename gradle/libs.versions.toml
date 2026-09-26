@@ -35,7 +35,7 @@ core = "1.7.0"
 camerax = "1.6.2"
 mlkit-barcode = "17.3.0"
 # Dokka 2.x. Unlike the EOL 1.9.x line it is configuration-cache compatible, so no
-# docs or publish task needs --no-configuration-cache (see scanner/build.gradle.kts).
+# docs or publish task needs --no-configuration-cache (see the root build.gradle.kts).
 # 2.2.0 supports AGP 9 and the com.android.kotlin.multiplatform.library plugin.
 dokka = "2.2.0"
 # Test-only oracle for the barcode generator (androidHostTest). Never reference it from a main source

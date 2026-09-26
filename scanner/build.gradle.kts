@@ -8,15 +8,8 @@ plugins {
     id("maven-publish")
 }
 
-group = "com.mena97villalobos"
-
-// Releases are driven by the git tag: release.yml exports COMPOSESCANNER_VERSION=<tag minus "v">.
-val releaseVersion: String? = System.getenv("COMPOSESCANNER_VERSION")?.takeIf { it.isNotBlank() }
-// A local build with no tag gets a mutable SNAPSHOT so an accidental publish is never permanent.
-version = releaseVersion ?: "0.0.0-SNAPSHOT"
-// Snapshotted at configuration time: reading `version` from inside a task action would
-// capture the Project and break the configuration cache.
-val resolvedVersion = version.toString()
+// Group, version, the POM's shared metadata, the GitHub Packages repository, the -javadoc jar and
+// the SNAPSHOT guard come from the root build script, the same for every published module.
 
 kotlin {
 
@@ -65,9 +58,14 @@ kotlin {
     // iosX64 (Intel simulator) is deliberately absent. Compose Multiplatform 1.11
     // and androidx.lifecycle 2.11 stopped publishing iosX64 artifacts, so the target
     // cannot be built against them. Apple silicon simulators use iosSimulatorArm64.
+    //
+    // export(): the generator lives in `scanner-generator`, and a framework exports only its own
+    // module unless told otherwise. Exporting it keeps encodeBarcode, BarcodeMatrix, toSvg, toPng
+    // and the rest of the generator's Swift API in scannerKit, exactly as when it lived here.
     iosArm64 {
         binaries.framework {
             baseName = xcfName
+            export(projects.scannerGenerator)
             xcf.add(this)
         }
     }
@@ -75,6 +73,7 @@ kotlin {
     iosSimulatorArm64 {
         binaries.framework {
             baseName = xcfName
+            export(projects.scannerGenerator)
             xcf.add(this)
         }
     }
@@ -109,6 +108,10 @@ kotlin {
         commonMain {
             dependencies {
                 implementation(libs.kotlin.stdlib)
+                // The barcode generator (BarcodeFormat, encodeBarcode, BarcodeImage, ...). api(), so a
+                // scanner consumer compiles against the generator's API as before the split, and
+                // because BarcodeFormat appears in the scanner's own signatures.
+                api(projects.scannerGenerator)
                 // api(), not implementation(): these three appear in the library's PUBLIC
                 // signatures (@Composable, Modifier, Dp), so consumers need them on their
                 // COMPILE classpath. implementation() publishes them as POM `runtime` scope,
@@ -143,14 +146,6 @@ kotlin {
             }
         }
 
-        // The barcode generator's test-only oracle and parity reference. ZXing never reaches a
-        // main source set or a published POM (CI's "ZXing stays test-only" step checks this).
-        getByName("androidHostTest") {
-            dependencies {
-                implementation(libs.zxing.core)
-            }
-        }
-
         getByName("androidDeviceTest") {
             dependencies {
                 implementation(libs.androidx.core)
@@ -168,54 +163,15 @@ kotlin {
                 // KMP dependencies declared in commonMain.
             }
         }
-
-        iosTest {
-            dependencies {
-                // runComposeUiTest for BarcodeImage. Test-only.
-                implementation(libs.compose.uiTest)
-            }
-        }
     }
 
-}
-
-// Apple Vision, the independent oracle of the barcode generator's iOS tests, returns an empty result
-// with no error under `simctl spawn --standalone`, which is KGP's default for simulator tests
-// (KotlinNativeSimulatorTest.standalone has the convention `true`). Pass
-// -Pscanner.iosSimulator=<UDID or name of a BOOTED simulator> to run the tests on that device instead
-// and make the Vision oracle mandatory. Without the property the Vision tests log and pass.
-// simctl forwards SIMCTL_CHILD_<NAME> to the test process as <NAME>.
-val iosTestSimulator = providers.gradleProperty("scanner.iosSimulator")
-if (iosTestSimulator.isPresent) {
-    // A booted simulator starts the test binary through its own launchd, which macOS does not let
-    // read TCC-protected folders (Desktop, Documents, Downloads): with the checkout in one of them,
-    // `simctl spawn` hangs forever in open() of the binary. Run a copy of the binary directory
-    // (test.kexe, its dSYM and compose-resources) from the system temp dir instead, one directory
-    // per checkout so parallel checkouts do not collide.
-    val stagedIosTestDir = File(
-        System.getProperty("java.io.tmpdir"),
-        "scannerKit-iosSimulatorArm64Test-" + rootDir.absolutePath.hashCode().toUInt().toString(16),
-    )
-    val stageIosTestBinary = tasks.register<Sync>("stageIosSimulatorArm64TestBinary") {
-        description = "Copies the iOS simulator test binary out of the checkout for a booted-simulator run."
-        dependsOn("linkDebugTestIosSimulatorArm64", "assembleIosSimulatorArm64TestResources")
-        from(layout.buildDirectory.dir("bin/iosSimulatorArm64/debugTest"))
-        into(stagedIosTestDir)
-    }
-    tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimulatorTest>().configureEach {
-        standalone.set(false)
-        device.set(iosTestSimulator)
-        environment("SIMCTL_CHILD_SCANNER_REQUIRE_VISION", "1")
-        dependsOn(stageIosTestBinary)
-        executable(stageIosTestBinary.map { File(it.destinationDir, "test.kexe") })
-    }
 }
 
 // Dokka 2.x DSL. The task-configuration form used with Dokka 1.9 is gone: docs are
 // configured through the `dokka { }` extension and generated by
 // `dokkaGeneratePublicationHtml` instead of `dokkaHtml`.
 dokka {
-    moduleName.set("scannerKit")
+    moduleName.set("scanner")
     dokkaSourceSets.configureEach {
         // Treat module.md as the module landing page so consumers see the
         // getting-started guide alongside the generated API reference.
@@ -233,89 +189,14 @@ dokka {
     }
 }
 
-// Every Maven publication needs a `-javadoc` artifact. Dokka's Javadoc format cannot
-// produce it here: its pre-generation check hard-fails on any non-JVM source set with
-// "Dokka Javadoc plugin currently does not support generating documentation for
-// multiplatform project", so `dokkaJavadoc` is unusable for a KMP module. Repositories
-// only require *a* jar carrying that classifier, so the Dokka HTML output is packaged
-// instead — the same thing essentially every published KMP library does.
-//
-// Dokka 2.x is configuration-cache compatible, so unlike 1.9.x no publish or docs task
-// needs --no-configuration-cache any more.
-//
-// tasks.register rather than `by tasks.registering`: Gradle 9.6 deprecated Kotlin DSL
-// delegated properties, and removes them in Gradle 10.
-val javadocJar = tasks.register<Jar>("javadocJar") {
-    group = "documentation"
-    description = "Packages the Dokka HTML output as the -javadoc publication artifact."
-    archiveClassifier.set("javadoc")
-    from(tasks.named("dokkaGeneratePublicationHtml"))
-}
-
 publishing {
     publications.withType<MavenPublication>().configureEach {
-        // Sources jars are already produced and attached by the Kotlin Multiplatform
-        // plugin (scanner-*-sources.jar), so only the javadoc artifact is added here.
-        artifact(javadocJar)
-
-        // POM metadata applies to ALL publications — the root kotlinMultiplatform module
-        // plus the android/iosArm64/iosSimulatorArm64 ones. Note that this is also
-        // exactly the metadata Maven Central requires; the only pieces still missing for a
-        // Central migration are the Sonatype host config and GPG signing, so that stays a
-        // later flip rather than a rewrite.
         pom {
             name.set("scannerKit")
             description.set(
                 "Kotlin Multiplatform barcode and QR code scanner and generator for Android " +
                     "and iOS, built on Compose Multiplatform."
             )
-            url.set("https://github.com/mena97villalobos/ComposeScanner")
-            inceptionYear.set("2025")
-            licenses {
-                license {
-                    name.set("The Apache License, Version 2.0")
-                    url.set("https://www.apache.org/licenses/LICENSE-2.0.txt")
-                    distribution.set("repo")
-                }
-            }
-            developers {
-                developer {
-                    id.set("mena97villalobos")
-                    name.set("Bryan Mena")
-                    url.set("https://github.com/mena97villalobos")
-                }
-            }
-            scm {
-                url.set("https://github.com/mena97villalobos/ComposeScanner")
-                connection.set("scm:git:git://github.com/mena97villalobos/ComposeScanner.git")
-                developerConnection.set("scm:git:ssh://git@github.com/mena97villalobos/ComposeScanner.git")
-            }
-            issueManagement {
-                system.set("GitHub Issues")
-                url.set("https://github.com/mena97villalobos/ComposeScanner/issues")
-            }
-        }
-    }
-
-    repositories {
-        maven {
-            name = "GitHubPackages"
-            url = uri("https://maven.pkg.github.com/mena97villalobos/ComposeScanner")
-            credentials {
-                username = System.getenv("GITHUB_ACTOR")
-                password = System.getenv("GITHUB_TOKEN")
-            }
-        }
-    }
-}
-
-// Without the env var the version is 0.0.0-SNAPSHOT, which must never reach a remote
-// repository. PublishToMavenLocal extends AbstractPublishToMaven, NOT this type, so
-// `publishToMavenLocal` keeps working untagged — only remote publishes are guarded.
-tasks.withType<PublishToMavenRepository>().configureEach {
-    doFirst {
-        require(releaseVersion != null) {
-            "COMPOSESCANNER_VERSION must be set to publish (got version=$resolvedVersion)"
         }
     }
 }

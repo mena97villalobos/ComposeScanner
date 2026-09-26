@@ -30,4 +30,5 @@ dependencyResolutionManagement {
 
 include(":androidApp")
 include(":composeApp")
+include(":scanner-generator")
 include(":scanner")

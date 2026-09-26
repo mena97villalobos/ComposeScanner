@@ -15,7 +15,7 @@ import kotlin.test.fail
  * - Every test source that keeps a ZXing copyright line (a ported ZXing test case) also names the
  *   modifications and the tag.
  *
- * Runs on the JVM only: the Android host test's working directory is the `scanner` module.
+ * Runs on the JVM only: the Android host test's working directory is the `scanner-generator` module.
  */
 class AttributionHeaderTest {
 
@@ -57,13 +57,13 @@ class AttributionHeaderTest {
     private fun isAttributedPort(text: String): Boolean =
         hasUpstreamCopyright(text) && text.contains(MODIFICATIONS) && text.contains(TAG)
 
-    /** `scanner/src`, found from the working directory (the module dir under Gradle). */
+    /** `scanner-generator/src`, found from the working directory (the module dir under Gradle). */
     private fun sourceRoot(): File {
         val start = File(System.getProperty("user.dir") ?: ".").absoluteFile
         return generateSequence(start) { it.parentFile }
-            .flatMap { sequenceOf(File(it, "src"), File(it, "scanner/src")) }
+            .flatMap { sequenceOf(File(it, "src"), File(it, "scanner-generator/src")) }
             .firstOrNull { File(it, "commonMain/kotlin/com/mena97villalobos/scanner").isDirectory }
-            ?: fail("cannot find scanner/src from $start")
+            ?: fail("cannot find scanner-generator/src from $start")
     }
 
     private companion object {

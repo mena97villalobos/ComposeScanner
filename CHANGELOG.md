@@ -47,8 +47,28 @@ to consume the library goes up, though, so this is a major version.
   - Swift can call `encodeBarcode`, read the `BarcodeMatrix` and export it with `toSvg()` and
     `toPng()`. `drawBarcode` and `toImageBitmap` are Kotlin-only, and `AztecForm.AUTO` and
     `Code128CodeSet.AUTO` are `.automatic` in Swift.
-  - Generation ships in the `scanner` artifact, so an Android app that only generates barcodes
-    still merges the `CAMERA` permission and depends on ML Kit and CameraX.
+  - Generation ships in its own artifact, `scanner-generator` (see the next entry). `scanner`
+    depends on it, so a scanner consumer gets generation with no new dependency line.
+- **`com.mena97villalobos:scanner-generator`, a new artifact holding the generator**, for apps
+  that draw barcodes but never scan. An Android app that depends on it alone merges no `CAMERA`
+  permission and no camera feature, and gets no ML Kit, Play Services or CameraX: its only
+  dependencies are the Kotlin stdlib and Compose `runtime`, `ui` and `foundation` 1.12.1
+  (`api`). See `docs/adr/0002-the-generator-is-its-own-artifact.md`.
+  - It holds the whole generator (`encodeBarcode`, `BarcodeEncodingResult`, `BarcodeEncodingError`,
+    `BarcodeMatrix`, `BarcodeOptions` and the per-format options, `BarcodeStyle`, `BarcodeImage`,
+    `rememberBarcodePainter`, `drawBarcode`, `toSvg`, `toPng`, `toImageBitmap`) and
+    `BarcodeFormat`, which the scanner shares. The package is still `com.mena97villalobos.scanner`,
+    so no import changes.
+  - `scanner` depends on it with `api`, at the same version, so code that uses the generator
+    through `com.mena97villalobos:scanner` compiles unchanged. The `scannerKit` XCFramework
+    exports it, so its Swift API is unchanged too. A KMP app that `export()`s `scanner` from its
+    own framework and wants the generator in Swift must also `export()` `scanner-generator`,
+    because `export` is not transitive.
+  - Targets: Android (`minSdk` 24), `iosArm64` and `iosSimulatorArm64`, like `scanner`, plus
+    desktop (`jvm`) and the web (`wasmJs`), which the scanner does not have. The published
+    modules are `scanner-generator`, `-android`, `-iosarm64`, `-iossimulatorarm64`, `-jvm` and
+    `-wasm-js`, with the same group, version, POM metadata and GitHub Packages repository as
+    `scanner`.
 - **Deliberate differences from ZXing 3.5.4**, each covered by a test:
   - Data Matrix 144×144 uses the rotated error-correction interleave that decoders expect.
     ZXing's own 144×144 symbols do not decode.
@@ -71,8 +91,18 @@ to consume the library goes up, though, so this is a major version.
 - `docs/adr/0001-pure-kotlin-barcode-generation.md` records why generation is a Kotlin port rather
   than platform APIs or another library.
 - CI:
-  - The Linux `check` job fails if `com.google.zxing` reaches the published Android POM or
-    Gradle module metadata. ZXing is only the tests' decoding oracle.
+  - Every gate (`pr.yml`, `main.yml` and the release's `build` and `publish` jobs) lints, tests
+    and compiles both library modules. The generator's `commonTest` also runs on the desktop JVM
+    and compiles for wasm (it is not run there: Compose's Skia runtime loads only in a browser,
+    and no browser test runner is provisioned).
+  - A new "Generator stays camera-free" step fails if `scanner-generator`'s Android POM or module
+    metadata names CameraX or ML Kit, or if its AAR's manifest declares a permission or a
+    feature.
+  - The release publishes both modules in one Gradle invocation, checks both for an
+    already-published version, and deploys one API reference for both (Dokka, aggregated at the
+    root project; the scanner's module is now titled `scanner` in it rather than `scannerKit`).
+  - The Linux `check` job fails if `com.google.zxing` reaches either module's published Android
+    POM or Gradle module metadata. ZXing is only the tests' decoding oracle.
   - The macOS `test-ios` job, and the release workflow's iOS tests, boot an iOS simulator and
     run with `-Pscanner.iosSimulator`, so the Apple Vision round-trip tests are enforced rather
     than skipped.
@@ -168,6 +198,10 @@ to consume the library goes up, though, so this is a major version.
     and `androidx-appcompat` version keys only they used.
   - `kotlin-stdlib` now takes the catalog's `kotlin` version, so the separate
     `kotlinStdlib` key, which had to be kept equal by hand, is gone.
+- The group, version, shared POM metadata, GitHub Packages repository, `-javadoc` jar and
+  SNAPSHOT guard of the published modules moved from `scanner/build.gradle.kts` to the root build
+  script, which applies them to every module that publishes. The `scanner` POMs are unchanged
+  except for the new dependency on `scanner-generator`.
 - GitHub Actions: `setup-java` v6, `setup-android` v4.0.4 and `action-gh-release` v3.0.3.
   `setup-android` v4.0.1 installed the SDK `tools` package by default, and Google no longer
   serves that package.

@@ -10,7 +10,7 @@ import com.mena97villalobos.scanner.encodeBarcode
 /**
  * The inputs of the PDF417 goldens ([Pdf417Goldens]). `Pdf417GoldenDump` (JVM host test) encodes
  * each one, checks it bit for bit against ZXing, and writes the expected rows to
- * `scanner/build/goldens/Pdf417Goldens.kt`.
+ * `scanner-generator/build/goldens/Pdf417Goldens.kt`.
  *
  * @property name the golden's key in [Pdf417Goldens.expected]
  * @property text the contents for the `String` overload, or `null` to use [bytes]

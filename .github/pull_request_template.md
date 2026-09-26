@@ -22,7 +22,7 @@ verification for a camera library.
 ## Checklist
 
 - [ ] Updated `README.md` and `scanner/README.md` for any new public type, composable, or supported format
-- [ ] Added/updated tests in `scanner/src/commonTest/` (or `androidDeviceTest/` where a device is required)
+- [ ] Added/updated tests in `scanner/src/commonTest/` or `scanner-generator/src/commonTest/` (or `androidDeviceTest/` where a device is required)
 - [ ] No new public API without KDoc — every `public`/`internal expect` declaration documents `@param`, `@property`, `@return` as applicable
 - [ ] Platform-specific dependencies stay in `androidMain`/`iosMain`, never `commonMain`
 - [ ] Platform quirks and workarounds are explained in a comment where a future contributor will find them

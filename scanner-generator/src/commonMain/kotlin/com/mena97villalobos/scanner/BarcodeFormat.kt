@@ -3,8 +3,9 @@ package com.mena97villalobos.scanner
 /**
  * Barcode symbologies supported by the scanner and the generator.
  *
- * Every entry except [UNKNOWN] can be both scanned with [BarcodeScanner] and generated with
- * [encodeBarcode] or [BarcodeImage].
+ * Every entry except [UNKNOWN] can be both scanned with `BarcodeScanner` and generated with
+ * [encodeBarcode] or [BarcodeImage]. The enum lives in the `scanner-generator` artifact, which the
+ * `scanner` artifact (home of `BarcodeScanner`) depends on, so both halves share one type.
  *
  * Use the [companion object][BarcodeFormat.Companion] helpers to obtain commonly needed subsets
  * instead of listing formats individually:
@@ -13,7 +14,7 @@ package com.mena97villalobos.scanner
  * ```
  *
  * [UNKNOWN] is output-only: it is returned when the underlying platform reports a format not
- * mapped by the library. It should not be passed to [BarcodeScanner] as a filter, and it cannot be
+ * mapped by the library. It should not be passed to `BarcodeScanner` as a filter, and it cannot be
  * generated ([encodeBarcode] returns [BarcodeEncodingError.UnsupportedFormat] for it).
  */
 enum class BarcodeFormat {
@@ -43,7 +44,7 @@ enum class BarcodeFormat {
         val all2D: List<BarcodeFormat> = listOf(PDF_417, QR_CODE, DATA_MATRIX, AZTEC)
 
         /**
-         * Every format recognized by the library — the default used by [BarcodeScanner]. This is
+         * Every format recognized by the library — the default used by `BarcodeScanner`. This is
          * also exactly the set of formats that [encodeBarcode] can generate.
          */
         val allFormats: List<BarcodeFormat> = all1D + all2D
