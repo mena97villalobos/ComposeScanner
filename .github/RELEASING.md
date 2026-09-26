@@ -157,8 +157,8 @@ com.mena97villalobos.scanner-generator-jvm
 com.mena97villalobos.scanner-generator-wasm-js
 ```
 
-The `validate` job's duplicate-version guard checks `scanner`, `scanner-android`,
-`scanner-generator` and `scanner-generator-android`.
+The `validate` job's duplicate-version guard checks all ten, so a re-run after a half-failed
+publish stops in `validate` if any of them is still there.
 
 List what exists:
 

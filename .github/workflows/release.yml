@@ -92,14 +92,25 @@ jobs:
           # publish job is ~20 minutes in, so check up front. A missing package
           # (first release of a coordinate) or an unreadable Packages API must
           # NOT block the release — only a confirmed version hit is fatal.
+          #
+          # Every package a release publishes, not only the root modules: a
+          # publish that failed halfway can leave any subset behind (.github/RELEASING.md
+          # lists the same ten).
+          #
+          # --slurp gathers every page into one array before jq tests it. Without
+          # it jq runs once per page and -e takes the last page's result, so a
+          # hit on page 1 would be hidden by a miss on page 2.
           status=0
-          for artifact in scanner scanner-android scanner-generator scanner-generator-android; do
+          for artifact in \
+            scanner scanner-android scanner-iosarm64 scanner-iossimulatorarm64 \
+            scanner-generator scanner-generator-android scanner-generator-iosarm64 \
+            scanner-generator-iossimulatorarm64 scanner-generator-jvm scanner-generator-wasm-js; do
             name="${MAVEN_GROUP_ID}.${artifact}"
-            if ! body=$(gh api --paginate "/users/${GITHUB_REPOSITORY_OWNER}/packages/maven/${name}/versions" 2>/dev/null); then
+            if ! body=$(gh api --paginate --slurp "/users/${GITHUB_REPOSITORY_OWNER}/packages/maven/${name}/versions" 2>/dev/null); then
               echo "::notice::Could not list versions of ${name} (not published yet, or the token lacks packages:read) — skipping its duplicate check."
               continue
             fi
-            if printf '%s' "$body" | jq -e --arg v "$COMPOSESCANNER_VERSION" 'any(.[]; .name == $v)' > /dev/null; then
+            if printf '%s' "$body" | jq -e --arg v "$COMPOSESCANNER_VERSION" 'add | any(.[]; .name == $v)' > /dev/null; then
               echo "::error::${name}:${COMPOSESCANNER_VERSION} already exists in GitHub Packages. Delete that package version (see .github/RELEASING.md) or tag a new version."
               status=1
             fi
