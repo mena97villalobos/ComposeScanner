@@ -395,14 +395,22 @@ jobs:
       - name: Assemble release XCFramework
         run: ./gradlew :scanner:assembleScannerKitXCFramework
 
-      # NOTICE and LICENSE go into the zip next to the framework: it contains the ZXing-derived
-      # encoders, and section 4(d) of the Apache License requires ZXing's notice to travel with them.
+      # NOTICE and LICENSE go inside the framework bundle: it contains the ZXing-derived encoders, and
+      # section 4(d) of the Apache License requires ZXing's notice to travel with them. The archive
+      # keeps exactly one top-level entry, scannerKit.xcframework, so `unzip` never writes loose files
+      # into a consumer's directory and Archive Utility extracts the framework itself rather than a
+      # wrapper folder of the same name. Xcode reads only the bundle's Info.plist and the slices it
+      # lists, so the two extra files are inert.
       - name: Zip XCFramework
         run: |
           cd scanner/build/XCFrameworks/release
+          cp "$GITHUB_WORKSPACE/NOTICE" "$GITHUB_WORKSPACE/LICENSE" scannerKit.xcframework/
           zip -r "$GITHUB_WORKSPACE/scannerKit.xcframework.zip" scannerKit.xcframework
-          cd "$GITHUB_WORKSPACE"
-          zip "$GITHUB_WORKSPACE/scannerKit.xcframework.zip" NOTICE LICENSE
+          roots=$(zipinfo -1 "$GITHUB_WORKSPACE/scannerKit.xcframework.zip" | cut -d/ -f1 | sort -u)
+          if [ "$roots" != "scannerKit.xcframework" ]; then
+            echo "::error::scannerKit.xcframework.zip must hold only scannerKit.xcframework/; its top level is: $roots"
+            exit 1
+          fi
 
       # `gh release upload` rather than action-gh-release: it targets the draft
       # by tag without having to restate draft:true (which the action would

@@ -89,8 +89,8 @@ We checked before deciding:
   root build script, which applies it to every module that applies `maven-publish`. The release
   publishes both modules in one Gradle invocation, checks all ten packages for an existing version,
   and deploys one API reference for both. `NOTICE` and `LICENSE` ship inside the generator's jars,
-  its `-sources` jars and `scannerKit.xcframework.zip`, because the ZXing port must carry ZXing's
-  notice (section 4(d) of the Apache License).
+  its `-sources` jars and the `scannerKit.xcframework` bundle in the release zip, because the ZXing
+  port must carry ZXing's notice (section 4(d) of the Apache License).
 - **Enforced.** `:generator-consumer` is an Android app, never published, that depends on
   `scanner-generator` alone and compiles against compileSdk 35, a literal in its own build script
   (the promise the documentation makes), not the catalog key that sets the AAR's floor. CI fails if

@@ -274,7 +274,7 @@ struct ComposeView: UIViewControllerRepresentable {
 Every GitHub Release attaches `scannerKit.xcframework.zip`:
 
 1. Download it from <https://github.com/mena97villalobos/ComposeScanner/releases>.
-2. `unzip scannerKit.xcframework.zip` — you get `scannerKit.xcframework` (device arm64, simulator arm64), plus the `NOTICE` and `LICENSE` that must travel with it.
+2. `unzip scannerKit.xcframework.zip` — you get `scannerKit.xcframework` (device arm64, simulator arm64) and nothing else. The `NOTICE` and `LICENSE` that must travel with it are inside that folder.
 3. Drag `scannerKit.xcframework` into your Xcode target, or add it under **Target → General → Frameworks, Libraries, and Embedded Content**.
 4. Set it to **Embed & Sign**.
 
@@ -1288,7 +1288,7 @@ This library's own code is Apache-2.0 (see [LICENSE](../LICENSE)). Its dependenc
 ### The barcode generator: ZXing-derived code
 
 - **The generator contains code ported from [ZXing](https://github.com/zxing/zxing)** ("Zebra Crossing", Apache-2.0), tag `zxing-3.5.4` plus the Aztec reference-grid fix from zxing/zxing#2116. The port lives in `scanner-generator/src/commonMain/kotlin/com/mena97villalobos/scanner/encoding/` and is compiled into the `scanner-generator` artifacts, which every `scanner` consumer receives too, and into `scannerKit.xcframework`. Each ported file keeps ZXing's copyright header and says what was changed.
-- **The Data Matrix and PDF417 encoders derive from Barcode4J.** `NOTICE` section 4 reproduces the Barcode4J notice that ZXing carries, as section 4(d) of the Apache License requires. The `NOTICE` and `LICENSE` travel inside the published generator: `META-INF/scanner-generator/NOTICE` and `LICENSE` in the desktop jar, in the Android AAR's `classes.jar` (so they reach your APK) and in every `-sources` jar, and at the root of `scannerKit.xcframework.zip`. If your app shows open-source notices, include this library's `NOTICE`.
+- **The Data Matrix and PDF417 encoders derive from Barcode4J.** `NOTICE` section 4 reproduces the Barcode4J notice that ZXing carries, as section 4(d) of the Apache License requires. The `NOTICE` and `LICENSE` travel inside the published generator: `META-INF/scanner-generator/NOTICE` and `LICENSE` in the desktop jar, in the Android AAR's `classes.jar` (so they reach your APK) and in every `-sources` jar, and inside `scannerKit.xcframework` in the release zip. If your app shows open-source notices, include this library's `NOTICE`.
 - **No ZXing binary is shipped.** `com.google.zxing:core` is used only by the library's tests, as a decoding oracle; CI fails if it reaches the published Android POM or Gradle module metadata.
 - **Trademark.** QR Code is a registered trademark of DENSO WAVE INCORPORATED.
 - **Size.** The generator adds classes to the library (an estimated few hundred KB before shrinking; the PDF417 codeword table and the high-level encoders are most of it) but no dependency. R8 can strip it from an Android app that never calls it.

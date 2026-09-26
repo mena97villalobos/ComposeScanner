@@ -82,8 +82,9 @@ must now export `scanner-generator` too, so this is a major version. Both are li
     to match, so `BarcodeFormat` is never on the classpath twice.
   - `NOTICE` and `LICENSE` ship inside its artifacts, as `META-INF/scanner-generator/NOTICE` and
     `META-INF/scanner-generator/LICENSE` in the desktop jar, in the Android AAR's `classes.jar`
-    and in the `-sources` jar of every target, and at the root of `scannerKit.xcframework.zip`:
-    the ZXing port must carry ZXing's notice (section 4(d) of the Apache License).
+    and in the `-sources` jar of every target, and inside the `scannerKit.xcframework` bundle of
+    the release's `scannerKit.xcframework.zip`, which still unzips to that one folder: the ZXing
+    port must carry ZXing's notice (section 4(d) of the Apache License).
   - Targets: Android (`minSdk` 24), `iosArm64` and `iosSimulatorArm64`, like `scanner`, plus
     desktop (`jvm`) and the web (`wasmJs`), which the scanner does not have. The published
     modules are `scanner-generator`, `-android`, `-iosarm64`, `-iossimulatorarm64`, `-jvm` and
@@ -135,7 +136,8 @@ must now export `scanner-generator` too, so this is a major version. Both are li
     it rather than `scannerKit`). Its duplicate-version guard checks all ten published packages
     instead of each module's root and Android packages only, and merges every page of the
     Packages API before testing, so a hit on one page can no longer be hidden by a miss on the
-    next.
+    next. The XCFramework zip's only top-level entry is `scannerKit.xcframework`, and the release
+    fails if it has any other.
   - The Linux `check` job fails if `com.google.zxing` reaches either module's published Android
     POM or Gradle module metadata. ZXing is only the tests' decoding oracle.
   - The macOS `test-ios` job, and the release workflow's iOS tests, boot an iOS simulator and

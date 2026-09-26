@@ -161,9 +161,10 @@ matching `api` dependency, **even if it only scans**: without it Swift sees `Bar
 compiling. The `scannerKit` XCFramework already exports both.
 
 For a non-Gradle iOS project, every [GitHub Release](https://github.com/mena97villalobos/ComposeScanner/releases)
-attaches `scannerKit.xcframework.zip`. Download it, unzip it, and drag `scannerKit.xcframework`
-into your Xcode target as an embedded framework (*Embed & Sign*). There is no Swift Package
-Manager manifest and no CocoaPods podspec in this repository.
+attaches `scannerKit.xcframework.zip`. Download it, unzip it (you get `scannerKit.xcframework`
+alone, with the `NOTICE` and `LICENSE` inside it), and drag `scannerKit.xcframework` into your
+Xcode target as an embedded framework (*Embed & Sign*). There is no Swift Package Manager manifest
+and no CocoaPods podspec in this repository.
 
 The full integration guide, including troubleshooting, lives in the
 [wiki](https://github.com/mena97villalobos/ComposeScanner/wiki).
