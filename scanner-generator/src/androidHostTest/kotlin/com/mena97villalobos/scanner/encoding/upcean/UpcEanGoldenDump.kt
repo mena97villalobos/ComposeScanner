@@ -12,10 +12,10 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * Writes `build/goldens/UpcEanGoldens.kt` (relative to the `scanner` module) from this library's
- * encoder, for copying into `commonTest/.../encoding/upcean/UpcEanGoldens.kt` (spec F.3), and
- * checks that every committed golden is exactly what ZXing 3.5.4's writers produce for its input,
- * so the goldens the iOS tests run against are ZXing-verified.
+ * Writes `build/goldens/UpcEanGoldens.kt` (relative to the `scanner-generator` module) from this
+ * library's encoder, for copying into `commonTest/.../encoding/upcean/UpcEanGoldens.kt` (spec F.3),
+ * and checks that every committed golden is exactly what ZXing 3.5.4's writers produce for its
+ * input, so the goldens the iOS tests run against are ZXing-verified.
  */
 class UpcEanGoldenDump {
 

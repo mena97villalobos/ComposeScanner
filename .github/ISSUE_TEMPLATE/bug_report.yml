@@ -6,9 +6,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        Scanner bugs are almost always platform-, device- or format-specific, so
-        the fields below are required — without them a report cannot be
-        reproduced and will be closed as unactionable.
+        Scanner and generator bugs are almost always platform-, device- or
+        format-specific, so the fields below are required — without them a report
+        cannot be reproduced and will be closed as unactionable.
 
   - type: textarea
     id: summary
@@ -22,14 +22,32 @@ body:
       required: true
 
   - type: dropdown
+    id: artifact
+    attributes:
+      label: Artifact
+      description: >
+        The artifact your app depends on. `scanner` includes the generator; pick
+        `scanner-generator` only if you depend on it alone.
+      options:
+        - com.mena97villalobos:scanner
+        - com.mena97villalobos:scanner-generator
+        - scannerKit.xcframework (no Gradle)
+    validations:
+      required: true
+
+  - type: dropdown
     id: platform
     attributes:
       label: Platform
-      description: Select every platform on which you reproduced this.
+      description: >
+        Select every platform on which you reproduced this. Desktop and web
+        apply to `scanner-generator` only.
       multiple: true
       options:
         - Android
         - iOS
+        - Desktop (JVM)
+        - Web (wasmJs)
     validations:
       required: true
 
@@ -37,8 +55,8 @@ body:
     id: os-version
     attributes:
       label: OS version
-      description: The exact OS build you reproduced on.
-      placeholder: "Android 15 (API 35) / iOS 18.4"
+      description: The exact OS build you reproduced on; for the web, the browser and its version.
+      placeholder: "Android 15 (API 35) / iOS 18.4 / macOS 15.5, JDK 17 / Chrome 140"
     validations:
       required: true
 
@@ -46,8 +64,8 @@ body:
     id: library-version
     attributes:
       label: scannerKit version
-      description: The version of `com.mena97villalobos:scanner` you are using.
-      placeholder: "1.1.0"
+      description: The version of the artifact selected above (both artifacts share one version).
+      placeholder: "3.0.0"
     validations:
       required: true
 
@@ -57,8 +75,9 @@ body:
       label: Device
       description: >
         Exact model, or the simulator/emulator image. Camera hardware and
-        autofocus behaviour differ enormously between devices.
-      placeholder: "Pixel 8 Pro / iPhone 13 mini / Android Emulator (Pixel 7 API 35)"
+        autofocus behaviour differ enormously between devices. For desktop or
+        the web, the computer.
+      placeholder: "Pixel 8 Pro / iPhone 13 mini / Android Emulator (Pixel 7 API 35) / MacBook Air M2"
     validations:
       required: true
 
@@ -66,7 +85,7 @@ body:
     id: barcode-format
     attributes:
       label: Barcode format
-      description: The symbology involved. Say "N/A" only if the bug is not about decoding.
+      description: The symbology involved. Say "N/A" only if the bug is not about decoding or generation.
       placeholder: "QR_CODE, CODE_128, EAN_13, PDF417, Codabar…"
     validations:
       required: true
@@ -111,5 +130,5 @@ body:
           required: true
         - label: I reproduced this on the latest released version of scannerKit.
           required: true
-        - label: Camera permission was granted when I reproduced this.
+        - label: Camera permission was granted when I reproduced this (or the bug is in generation, which needs none).
           required: true
