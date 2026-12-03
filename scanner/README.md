@@ -203,8 +203,6 @@ It holds everything under [Generating barcodes](#generating-barcodes) and [Gener
 
 The two artifacts always share one version. `scanner` depends on `scanner-generator` at its own version, and `scanner-generator` constrains `scanner` to its version, so if a graph has both (your app scans, and a library it uses draws), Gradle lifts the older one to the newer. That matters across the 2.x boundary: `BarcodeFormat` was in `scanner` up to 2.0.0, so `scanner` 2.0.0 next to `scanner-generator` from the next major would otherwise put the class on the classpath twice. Expect `scanner` 2.x to become the generator's version, with its [requirements](#requirements), as soon as anything brings in `scanner-generator`. A Maven build does not read that constraint and must keep the two equal by hand.
 
-Each release also dispatches a `library-released` event to [`mena97villalobos/ComposeLibsBom`](https://github.com/mena97villalobos/ComposeLibsBom); if you use that BOM, consult its own documentation for the platform coordinate.
-
 ### 3. Android setup
 
 **You do not need to declare the camera permission.** The `scanner` artifact's own manifest declares it and the manifest merger folds it into your app (`scanner-generator` declares nothing, so a draw-only app skips this section):

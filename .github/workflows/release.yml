@@ -479,36 +479,3 @@ jobs:
           GH_REPO: ${{ github.repository }}   # no checkout here, so gh needs this
           RELEASE_TAG: ${{ needs.validate.outputs.tag }}
         run: gh release edit "$RELEASE_TAG" --draft=false
-
-  # ── 6. Notify BOM repository ──────────────────────────────────────────────
-  # Fires only after the release is public and every artifact resolves, so the
-  # BOM never picks up a version that later gets rolled back.
-  notify-bom:
-    needs: [validate, finalize]
-    runs-on: ubuntu-latest
-    permissions: {}   # uses BOM_REPO_TOKEN against another repo; needs nothing here
-    steps:
-      - name: Notify BOM repository
-        env:
-          # Passed via env, never interpolated into the command line, so the
-          # token cannot leak through `set -x` or the process table.
-          BOM_REPO_TOKEN: ${{ secrets.BOM_REPO_TOKEN }}
-          VERSION: ${{ needs.validate.outputs.version }}
-        run: |
-          if [ -z "${BOM_REPO_TOKEN}" ]; then
-            echo "::error::BOM_REPO_TOKEN is unset or empty — cannot notify ComposeLibsBom."
-            exit 1
-          fi
-          # curl exits 0 on a 401/404 body, so assert the status explicitly:
-          # a silent auth failure here used to report a green release.
-          http_status=$(curl -sS -o /dev/null -w '%{http_code}' \
-            -X POST https://api.github.com/repos/mena97villalobos/ComposeLibsBom/dispatches \
-            -H "Accept: application/vnd.github+json" \
-            -H "X-GitHub-Api-Version: 2022-11-28" \
-            -H "Authorization: Bearer ${BOM_REPO_TOKEN}" \
-            -d "{\"event_type\":\"library-released\",\"client_payload\":{\"artifact\":\"ComposeScanner\",\"version\":\"${VERSION}\"}}")
-          if [ "$http_status" != "204" ]; then
-            echo "::error::repository_dispatch to ComposeLibsBom returned HTTP ${http_status} (expected 204). Check that BOM_REPO_TOKEN is valid and has repo scope on ComposeLibsBom."
-            exit 1
-          fi
-          echo "Dispatched library-released ${VERSION} to ComposeLibsBom."
