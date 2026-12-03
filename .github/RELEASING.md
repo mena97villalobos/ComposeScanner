@@ -11,8 +11,7 @@ to run locally.
 - **Distribution:** GitHub Packages (Maven). Maven Central is the eventual home,
   but we have no Sonatype account and no GPG key today — see
   [Moving to Maven Central](#moving-to-maven-central-later).
-- **Secrets in play:** the automatic `GITHUB_TOKEN`, and `BOM_REPO_TOKEN` (a PAT
-  with `repo` scope on `mena97villalobos/ComposeLibsBom`). There are no others,
+- **Secrets in play:** only the automatic `GITHUB_TOKEN`. There are no others,
   and in particular **there is no Android release keystore**.
 
 ---
@@ -61,7 +60,6 @@ The design goal is that a release is either fully live or not visible at all.
 | `publish` | **macOS** | iOS simulator tests (the generator's twice: on its floor and on the scanner's Compose), assembles + zips the XCFramework, attaches it to the draft, then publishes **every** Maven publication of both modules to GitHub Packages | **no** — the publish step is the one irreversible action |
 | `deploy-pages` | ubuntu | Deploys the Dokka HTML to GitHub Pages | yes |
 | `finalize` | ubuntu | `gh release edit <tag> --draft=false` — the release becomes public here | yes |
-| `notify-bom` | ubuntu | `repository_dispatch` to `ComposeLibsBom` so the BOM picks up the new version | yes |
 
 Two properties matter and should not be undone:
 
@@ -102,7 +100,7 @@ Nothing irreversible has happened.
 
 ### The failure happened *after* the publish step
 
-`publish` succeeded but `finalize` (or `notify-bom`) failed. The packages are
+`publish` succeeded but `finalize` failed. The packages are
 live; only the visibility flip is missing.
 
 ```shell

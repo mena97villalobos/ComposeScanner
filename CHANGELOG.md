@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- Releases no longer notify the `ComposeLibsBom` repository, which no longer exists, so the
+  `BOM_REPO_TOKEN` secret is gone too.
+
 ## [3.0.0] - 2026-09-26
 
 Adds barcode and QR code generation, moves the build to Android Gradle Plugin 9 and updates
