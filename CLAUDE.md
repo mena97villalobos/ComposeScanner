@@ -100,6 +100,11 @@ Every addition or change to the `scanner` or `scanner-generator` module **must**
 ./gradlew :androidApp:assembleDebug       # build the Android demo app
 ```
 
+What CI runs is `scripts/check.sh` (`.github/workflows/ci.yml`; tiers in `.github/RUNNERS.md`):
+`scripts/check.sh gate` (lint and unit tests) before every push, `scripts/check.sh full` (the gate,
+then the wasm compile, the publication guards, the iOS compile and the demo APK) before a pull
+request leaves draft, and `scripts/check.sh ios` on macOS for the iOS simulator tests.
+
 The camera does not work in the Android emulator or the iOS Simulator — verifying any scanning
 change requires a physical device.
 

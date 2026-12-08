@@ -22,18 +22,31 @@ to run locally.
 
 ```
 v<major>.<minor>.<patch>              e.g. v1.1.0
-v<major>.<minor>.<patch>-<pre>        e.g. v1.2.0-rc1
 ```
 
-A tag containing `-` is published as a **pre-release** automatically. The tag
+Each part is 0 to 999, with nothing before or after it: no pre-release suffix. The tag
 must be an ancestor of `origin/main`; tags on a side branch are rejected by the
-`validate` job.
+`validate` job. So is a commit on which `ci.yml` has not run the full tier and passed
+(the iOS job included): the release does not run the checks again.
 
 ### Procedure
 
 1. Land everything you want in the release on `main`.
 2. Make sure `README.md` and `scanner/README.md` describe the new public API of both modules.
-3. Tag the exact commit on `main` and push the tag:
+3. Make sure `ci.yml` passed the full tier on that commit:
+
+   ```shell
+   gh run list --commit "$(git rev-parse origin/main)" --workflow ci.yml --json event,conclusion
+   ```
+
+   A commit that changed only Markdown files (the changelog, say) starts no `ci.yml` run.
+   Start one, wait for it, and tag the commit it ran on:
+
+   ```shell
+   gh workflow run ci.yml --ref main
+   ```
+
+4. Tag the exact commit on `main` and push the tag:
 
    ```shell
    git checkout main && git pull
@@ -41,8 +54,8 @@ must be an ancestor of `origin/main`; tags on a side branch are rejected by the
    git push origin v1.1.0
    ```
 
-4. Watch the run: <https://github.com/mena97villalobos/ComposeScanner/actions>.
-5. When `finalize` goes green the release is public. Until then it is a **draft**
+5. Watch the run: <https://github.com/mena97villalobos/ComposeScanner/actions>.
+6. When `finalize` goes green the release is public. Until then it is a **draft**
    and invisible to everyone but repository collaborators.
 
 Do **not** create the GitHub Release by hand — the workflow creates it.
@@ -55,11 +68,16 @@ The design goal is that a release is either fully live or not visible at all.
 
 | Job | Runner | What it does | Idempotent? |
 |---|---|---|---|
-| `validate` | ubuntu | Resolves the tag, checks the tag format, checks the tag is reachable from `origin/main`, and fails fast if the version already exists in GitHub Packages | yes |
-| `build` | ubuntu | Lint, common + Android host tests, the generator's desktop tests and wasm compilation, the generator's tests again on the scanner's Compose, the guards on what gets published (ZXing test-only, the generator's consumer floor, camera-free), iOS compilation, demo APK, Dokka HTML of both modules; stages the release assets and creates the GitHub Release **as a draft** | yes |
-| `publish` | **macOS** | iOS simulator tests (the generator's twice: on its floor and on the scanner's Compose), assembles + zips the XCFramework, attaches it to the draft, then publishes **every** Maven publication of both modules to GitHub Packages | **no** — the publish step is the one irreversible action |
+| `validate` | ubuntu | Resolves the tag, checks the tag format, checks the tag is reachable from `origin/main`, checks that `ci.yml` ran the full tier and passed its iOS step on the tagged commit (a push or manual run, not a pull request's), and fails fast if the version already exists in GitHub Packages | yes |
+| `build` | ubuntu | Demo APK, Dokka HTML of both modules; stages the release assets and creates the GitHub Release **as a draft** | yes |
+| `publish` | **macOS** | Assembles + zips the XCFramework, attaches it to the draft, then publishes **every** Maven publication of both modules to GitHub Packages | **no** — the publish step is the one irreversible action |
 | `deploy-pages` | ubuntu | Deploys the Dokka HTML to GitHub Pages | yes |
 | `finalize` | ubuntu | `gh release edit <tag> --draft=false` — the release becomes public here | yes |
+
+The checks are not in this table: lint, every test (the iOS simulator tests included) and
+the guards on what gets published (ZXing test-only, the generator's consumer floor,
+camera-free) ran in `ci.yml` on the same commit, and `validate` refuses a commit on which
+they did not pass (`.github/RUNNERS.md`).
 
 Two properties matter and should not be undone:
 
@@ -86,10 +104,12 @@ uploading to GitHub Packages.
 
 ### The failure happened *before* the publish step
 
-`validate`, `build`, `deploy-pages`, or the XCFramework/test steps of `publish`.
+`validate`, `build`, `deploy-pages`, or the XCFramework steps of `publish`.
 Nothing irreversible has happened.
 
-1. Fix the problem (on `main`, if it is a code problem).
+1. Fix the problem (on `main`, if it is a code problem). If `validate` refused the commit
+   because `ci.yml` had no full run on it, start one (`gh workflow run ci.yml --ref main`),
+   wait for it to pass, and re-run.
 2. **Re-run the failed jobs** from the Actions UI, or re-drive the whole thing:
 
    Actions → *Release* → **Run workflow** → enter the tag, e.g. `v1.1.0`.

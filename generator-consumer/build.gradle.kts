@@ -1,6 +1,6 @@
 // A CI fixture, not a demo and never published: the smallest Android app that depends on
 // scanner-generator alone, compiled against the generator's promised consumer floor. It has no
-// sources. CI runs three of its tasks (pr.yml, main.yml and the release's build job):
+// sources. CI runs three of its tasks (the guards in scripts/check.sh rest):
 //
 // - checkDebugAarMetadata: AGP fails it if the generator's AAR, or any AAR it pulls in, asks for a
 //   compileSdk above the promised floor. That catches the generator moving to the scanner's Compose,

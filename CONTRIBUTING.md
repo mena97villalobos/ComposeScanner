@@ -187,36 +187,51 @@ in `commonMain`/`iosMain` on any machine:
 
 ### What CI runs on your PR
 
-`.github/workflows/pr.yml` has two jobs. A Linux `check` job:
+CI runs `scripts/check.sh`, and you can run the same script before you push:
+
+```shell
+scripts/check.sh gate    # lint and the unit tests: before every push
+scripts/check.sh full    # the gate, then the rest: before a PR leaves draft
+scripts/check.sh ios     # macOS only: the iOS simulator tests and the scannerKit link
+```
+
+`.github/workflows/ci.yml` has two jobs. A Linux `check` job runs the **gate** on every pull
+request that is not a draft:
 
 1. `./gradlew :scanner-generator:lint :scanner:lint`
-2. `./gradlew :scanner-generator:testAndroidHostTest :scanner:testAndroidHostTest` (this is where
-   the shared `commonTest` suites actually execute, along with the generator's ZXing tests)
-3. `./gradlew :scanner-generator:jvmTest :scanner-generator:compileKotlinWasmJs
-   :scanner-generator:compileTestKotlinWasmJs` — the generator's `commonTest` runs on the desktop
-   JVM and compiles for wasm (Compose's Skia runtime loads only in a browser, and no browser test
-   runner is provisioned)
-4. **ZXing stays test-only:** generates both modules' Android POM and Gradle module metadata, then
+2. `./gradlew :scanner-generator:testAndroidHostTest :scanner:testAndroidHostTest
+   :scanner-generator:jvmTest` (this is where the shared `commonTest` suites actually execute,
+   along with the generator's ZXing tests; the generator's `commonTest` also runs on the desktop
+   JVM)
+
+On every push to `main`, on a manual run, and on a pull request that changes the build
+(`gradle/**`, `*.gradle.kts`, `gradle.properties`, `gradlew*`, `scripts/check.sh`), `.github/**`
+or comes from a `renovate/*` branch, the same job goes on with **the rest** (`scripts/check.sh rest`):
+
+3. `./gradlew :scanner-generator:compileKotlinWasmJs :scanner-generator:compileTestKotlinWasmJs`:
+   the generator compiles for wasm (Compose's Skia runtime loads only in a browser, and no browser
+   test runner is provisioned)
+4. `./gradlew :scanner-generator:jvmTest :scanner-generator:testAndroidHostTest
+   -Pscanner.generatorTestsOnScannerCompose`: the generator's tests again on the scanner's Compose
+   (1.12.1), which scanner consumers and `scannerKit` run it on. The property lifts the test
+   classpaths only.
+5. **ZXing stays test-only:** generates both modules' Android POM and Gradle module metadata, then
    fails if `com.google.zxing` appears in `<module>/build/publications/android/pom-default.xml` or
    `module.json`. ZXing is only the generator's test oracle and must never reach consumers.
-5. **The generator's consumer floor:** `./gradlew :generator-consumer:checkDebugAarMetadata` fails
+6. **The generator's consumer floor:** `./gradlew :generator-consumer:checkDebugAarMetadata` fails
    if anything in the generator's dependency graph asks for a higher `compileSdk` than the
    promised floor, 35 (a literal in `generator-consumer/build.gradle.kts`, not the catalog key).
-6. **The generator stays camera-free:** fails if `generator-consumer`'s resolved
+7. **The generator stays camera-free:** fails if `generator-consumer`'s resolved
    `debugRuntimeClasspath` holds CameraX, ML Kit or Play Services, if its merged manifest has the
    camera permission or a camera feature, or if `scanner-generator`'s own AAR manifest declares
    any `uses-permission` or `uses-feature`. A draw-only app must never inherit them.
-7. `./gradlew :scanner-generator:compileKotlinIosArm64 … :scanner:compileTestKotlinIosSimulatorArm64`
+8. `./gradlew :scanner-generator:compileKotlinIosArm64 … :scanner:compileTestKotlinIosSimulatorArm64`
    (main and test sources of both modules)
-8. `./gradlew :androidApp:assembleDebug`
+9. `./gradlew :androidApp:assembleDebug`
 
-Between steps 3 and 4 it also runs `./gradlew :scanner-generator:jvmTest
-:scanner-generator:testAndroidHostTest -Pscanner.generatorTestsOnScannerCompose`: the generator's
-tests again on the scanner's Compose (1.12.1), which scanner consumers and `scannerKit` run it on.
-The property lifts the test classpaths only.
-
-…and a macOS `test-ios` job, because linking and running the iOS tests needs an
-Apple toolchain. It:
+…and a macOS `ios` job (`scripts/check.sh ios`), because linking and running the iOS tests needs
+an Apple toolchain. It runs after `check` passes, on every push to `main` and manual run, and on a
+pull request that changes `scanner/src`, `scanner-generator/src`, `iosApp/` or the build. It:
 
 1. **boots an iOS simulator** (the first iPhone on the newest iOS runtime),
 2. runs `./gradlew :scanner-generator:iosSimulatorArm64Test :scanner:iosSimulatorArm64Test
@@ -227,8 +242,9 @@ Apple toolchain. It:
    binaries link with `-Xpartial-linkage-loglevel=ERROR`, so a generator or Compose symbol missing
    at link time fails the job instead of throwing `IrLinkageError` in an app.
 
-`.github/workflows/main.yml` runs the same checks on every push to `main`, and the
-release workflow boots a simulator for its iOS tests too.
+Changes to Markdown files and `docs/` start no run. The release publishes only a commit on which
+`main`'s full run passed, both jobs included; it does not run the checks again
+(`.github/RELEASING.md`, `.github/RUNNERS.md`).
 
 Run those locally before you push and CI will rarely surprise you. Note that CI
 cannot exercise a real camera or run instrumented tests — the burden of verifying
@@ -436,7 +452,8 @@ the seed in every failure message so a failure can be reproduced.
   bump and a `CHANGELOG.md` entry.
 - Add a `CHANGELOG.md` entry under an `Unreleased` heading for anything a consumer
   would notice. Purely internal refactors do not need one.
-- Both CI jobs (Linux `check` and macOS `test-ios`) must be green.
+- CI must be green: the Linux `check` job, and the macOS `ios` job when it runs. Run
+  `scripts/check.sh full` (and `scripts/check.sh ios` on a Mac) before the PR leaves draft.
 
 **Reporting bugs**
 

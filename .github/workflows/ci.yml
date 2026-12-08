@@ -1,0 +1,137 @@
+name: CI
+
+# ─────────────────────────────────────────────────────────────────────────────
+# scripts/check.sh is the check, here and on your machine. Runners: GitHub-hosted (.github/RUNNERS.md).
+#
+#   check (Linux), every non-draft pull request: the gate, Android lint and the unit tests.
+#   check (Linux), every push to main, a manual run, and a pull request that changes the build, .github/,
+#   scripts/check.sh or a Renovate branch: the gate, then the rest (the generator's wasm compile and its tests on the
+#   scanner's Compose, the publication guards, the iOS compile, the demo APK).
+#   ios (macOS): the iOS simulator tests and the scannerKit link, after check passed, when the plan says ios=true:
+#   always with the full tier, and on a pull request that changes scanner/src, scanner-generator/src, iosApp/ or the
+#   build.
+#
+# A release publishes only a commit on main whose run here took the full tier and passed both jobs (release.yml).
+# ─────────────────────────────────────────────────────────────────────────────
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**", ".claude/**", ".cursor/**", ".gitignore"]
+  pull_request:
+    # ready_for_review, so the gate runs the moment a draft is marked ready. Drafts start no job (the `if` below).
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore: ["**.md", "docs/**", ".claude/**", ".cursor/**", ".gitignore"]
+  # Also how a docs-only release commit gets the full run a release needs (.github/RELEASING.md).
+  workflow_dispatch:
+    inputs:
+      tier:
+        description: gate (lint and unit tests) or full (and the iOS job)
+        type: choice
+        options: [full, gate]
+        default: full
+
+permissions:
+  contents: read
+
+# One group per pull request and one per branch: a newer push replaces the run in progress, and two open pull requests
+# do not cancel each other.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Check (gate, then the full tier when the plan asks for it)
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      tier: ${{ steps.plan.outputs.tier }}
+      ios: ${{ steps.plan.outputs.ios }}
+    steps:
+      - name: Say which runner this is
+        run: echo "Ran on **$RUNNER_NAME** ($RUNNER_ENVIRONMENT, $RUNNER_OS-$RUNNER_ARCH)" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0   # the plan compares with the commit this push or pull request started from
+
+      - name: Plan (which tier, whether the workflows changed, whether the iOS job runs)
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_REF: ${{ github.head_ref }}
+          INPUT_TIER: ${{ inputs.tier }}
+        run: .github/scripts/ci-plan.sh | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
+
+      - name: Audit the workflows (zizmor)
+        if: ${{ steps.plan.outputs.workflows == 'true' }}
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/zizmor"
+          "$RUNNER_TEMP/zizmor/bin/pip" install --quiet zizmor==1.30.1
+          "$RUNNER_TEMP/zizmor/bin/zizmor" --offline --min-severity medium .github
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+
+      # Caching on (the default): it writes the Gradle cache from main's runs and reads it everywhere else.
+      - uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6.3.0
+
+      # Kotlin/Native pulls a large toolchain into ~/.konan on first use and setup-gradle's cache does not cover it.
+      # Keyed on the version catalog because that is what pins the Kotlin version. Hosted runners have no volume to
+      # keep it on (owner, answer 62).
+      - name: Cache Kotlin/Native toolchain
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.konan
+          key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: konan-${{ runner.os }}-
+
+      - name: Gate (lint and unit tests)
+        timeout-minutes: 15
+        run: scripts/check.sh gate
+
+      # release.yml looks for this step's name ("Rest of the full check") to tell a full run from a gate run.
+      - name: Rest of the full check (wasm compile, guards, iOS compile, demo APK)
+        if: ${{ steps.plan.outputs.tier == 'full' }}
+        timeout-minutes: 20
+        run: scripts/check.sh rest
+
+  ios:
+    name: iOS (simulator tests and the scannerKit link)
+    needs: check
+    if: ${{ needs.check.outputs.ios == 'true' }}
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6.3.0
+
+      - name: Cache Kotlin/Native toolchain
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.konan
+          key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: konan-${{ runner.os }}-
+
+      # release.yml looks for this step's name ("iOS simulator tests") too: the release no longer runs them itself.
+      - name: iOS simulator tests and the scannerKit link
+        timeout-minutes: 50
+        run: scripts/check.sh ios
